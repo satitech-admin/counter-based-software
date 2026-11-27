@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: sai-mart
+    runtime: python
+    plan: starter
+    numInstances: 1
+    buildCommand: pip install -r requirements-render.txt
+    startCommand: python render_start.py
+    healthCheckPath: /
+    disk:
+      name: sai-mart-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: SAI_DB
+        value: /var/data/sai-mart.sqlite
+      - key: SAI_SECURE_COOKIE
+        value: '1'
