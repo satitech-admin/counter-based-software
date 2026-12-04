@@ -29,6 +29,11 @@ Launch `Start-Sai-Mart-Demo.cmd`. The console displays the current demo password
 - Use **Inventory** to add products and record stock receipts or adjustments. Bill items deduct stock when the sale is confirmed. Shift summaries leave stock alone.
 - For cashiers, the dashboard's cashier totals show the sale under the user who operated the till. Monthly target progress attributes each sale to its selected sales associate when present and otherwise to the cashier. Store totals count each sale once.
 
+## Quick billing and Store Assistant
+
+- In **Sales entry**, look up an item by name or SKU and add quantity. The app combines repeated items. Press **Set full cash** or **Set full UPI** to fill the bill amount only; verify payment before saving. Split payments can still be entered manually. A suggested bill number never replaces a manually entered one.
+- In **Store Assistant**, use shortcuts or ask “Aaj ki sale”, “Kal ki sale”, “Low stock”, or “Cash closing”. The assistant reads only accessible store records. Its question matching uses local rules; it does not use a chatbot model, transmit data, verify UPI payments or alter the database records it reports on.
+
 ## Cashier workflow
 
 1. Sign in using your own login. Select your open shift.

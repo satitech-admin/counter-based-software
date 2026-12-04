@@ -263,6 +263,37 @@ class RetailTest(unittest.TestCase):
             self.assertEqual({row['lot']:row['balance'] for row in app.purchasing.batches(db,1)},{'OLD':3,'NEW':2})
             self.assertEqual(db.execute('SELECT COUNT(*) FROM refunds').fetchone()[0],0)
 
+    def test_store_assistant_reads_scoped_sales_and_stock(self):
+        self.assertEqual(self.post('sale',self.sale(),self.cashier)[0],303)
+        north = self.login('north')
+        self.assertEqual(self.post('sale',dict(shift=2,request=secrets.token_hex(16),cash='2000',bills=1),north)[0],303)
+        query = urlencode({'q':'aaj ki sale kitni hai'})
+        owner = self.request('/assistant',cookie=self.owner,query=query)[2]
+        cashier = self.request('/assistant',cookie=self.cashier,query=query)[2]
+        self.assertIn('₹2,100.00'.encode(),owner)
+        self.assertIn('₹100.00'.encode(),cashier)
+        self.assertNotIn('₹2,100.00'.encode(),cashier)
+        query = urlencode({'q':'कल की बिक्री'})
+        self.assertIn(b'0 saved records',self.request('/assistant',cookie=self.owner,query=query)[2])
+        self.assertEqual(self.post('product',dict(branch=1,sku='TEA',name='Tea',cost='30',price='50',minimum=1))[0],303)
+        with app.connection() as db:
+            branch = app.purchasing.batch(db,1,'expired','2020-01-01',100)
+            app.purchasing.move(db,1,5,'Old stock',app.today(),[(branch,5)])
+        self.assertIn(b'TEA',self.request('/assistant',cookie=self.owner,query='topic=stock')[2])
+        cashier = self.request('/assistant',cookie=self.cashier,query='topic=stock')[2]
+        self.assertIn(b'not available for your login',cashier)
+        self.assertNotIn(b'TEA',cashier)
+        self.assertIn(b'Expected cash',self.request('/assistant',cookie=self.cashier,query='topic=closing')[2])
+        self.assertIn(b'Choose a shortcut', self.request('/assistant',cookie=self.owner,query='q=sales+this+month')[2])
+
+    def test_quick_sale_catalog_scoped_to_counter(self):
+        self.post('product',dict(branch=1,sku='TEA',name='Tea & milk',cost='30',price='50',minimum=1))
+        self.post('product',dict(branch=2,sku='NORTHONLY',name='North only',cost='30',price='50',minimum=1))
+        page = self.request('/entry',cookie=self.cashier,query='shift=1')[2]
+        self.assertIn(b'quick-catalogue',page)
+        self.assertIn(b'value="TEA" label="Tea &amp; milk" data-price="5000"',page)
+        self.assertNotIn(b'NORTHONLY',page)
+
     def test_bill_receipt_roles_and_summary(self):
         self.assertEqual(self.post('sale',self.sale(),self.cashier)[0],303)
         owner = self.request('/receipt',cookie=self.owner,query='sale=1')

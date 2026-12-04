@@ -2,6 +2,7 @@ import argparse
 import finance
 import purchasing
 import exchange
+import shop_assistant
 import csv
 import getpass
 import hashlib
@@ -379,7 +380,7 @@ def write(db, user, action, data):
 
 NAV = [
     ('', 'Overview', FINANCE), ('entry', 'Sales entry', MANAGERS | {'cashier'}),
-    ('history', 'Sales & reports', FINANCE | {'cashier'}), ('shifts', 'Shifts & closing', FINANCE | {'cashier'}),
+    ('history', 'Sales & reports', FINANCE | {'cashier'}), ('assistant', 'Store Assistant', FINANCE | STOCK | {'cashier'}), ('shifts', 'Shifts & closing', FINANCE | {'cashier'}),
     ('counters', 'Counters & branches', MANAGERS), ('team', 'Employees', MANAGERS),
     ('attendance', 'Attendance', FINANCE | {'cashier','sales','inventory'}),
     ('inventory', 'Inventory', STOCK), ('purchasing', 'Purchasing', STOCK | FINANCE), ('expenses', 'Expenses', FINANCE),
@@ -503,6 +504,56 @@ def dashboard(db,user):
             card('Low-stock alerts',table(['SKU','Product','On hand','Threshold'],[(r['sku'],r['name'],r['qty'],r['minimum']) for r in stock_rows]))+'</div>')
 
 
+def assist_view(db, user, query, shifts):
+    role = user['role']
+    can_report = role in FINANCE | {'cashier'}
+    can_stock = role in STOCK
+    shortcuts = [('Aaj ki sale','today'), ('Kal ki sale','yesterday'), ('Cash closing','closing')] if can_report else []
+    if can_stock:
+        shortcuts += [('Low stock','stock')]
+    quick = '<div class="shift-links">'+''.join(
+        f'<a class="chip" href="/assistant?topic={e(key)}">{e(label)}</a>' for label,key in shortcuts)+'</div>'
+    search = ('<form method="get" action="/assistant" class="assistant-search">'
+              '<label>Ask in English or Hinglish<input name="q" maxlength="120" placeholder="Aaj ki sale kitni hai?" required></label>'
+              '<button>Ask</button></form>')
+    intro = card('Ask about the store', '<p>Answers come from saved records. This assistant works locally and cannot change sales, stock or cash.</p>'+quick+search)
+    question = (query.get('q') or '').strip()[:120]
+    topic = shop_assistant.intent(question) if question else query.get('topic')
+    if not question and not topic:
+        return intro
+    if topic in {'today','yesterday'} and can_report:
+        d = (date.fromisoformat(today()) - timedelta(days=topic=='yesterday')).isoformat()
+        _,_,sales = report(db,user,{'from':d,'to':d})
+        total = sum(revenue(r)-r['refunded'] for r in sales)
+        scope_label = 'Your assigned shifts' if role=='cashier' else ('All branches' if role=='owner' else 'Your branch')
+        return intro+card('Saved sales for '+d,
+            f'<p>{e(scope_label)} · {len(sales)} saved records · <strong>{rupees(total)} net sales</strong></p>'
+            '<p>Net sales subtract linked refunds. Payment-method totals below are original amounts recorded on the sale, not settlements.</p>'+
+            table(['Method','Recorded'],[(key.upper() if key=='upi' else key.title(),rupees(sum(r[key] for r in sales))) for key in PAYMENTS])+
+            f'<p><a class="chip" href="/history?from={d}&amp;to={d}">Open sales report</a></p>')
+    if topic=='closing' and can_report:
+        items = [r for r in shifts if r['day']==today() or r['status'] in {'open','pending'}][:30]
+        return intro+card('Cash closing',
+            table(['Date','Counter','Status','Expected cash','Cash counted'],[(r['day'],r['counter'],r['status'],
+                   rupees(r['expected'] if r['expected'] is not None else closing(db,r)),
+                   rupees(r['actual']) if r['actual'] is not None else 'Not counted') for r in items])+
+            '<p>Showing today’s and still-open/pending shifts, up to 30.</p><a class="chip" href="/shifts">Open shift closing</a>')
+    if topic=='stock' and can_stock:
+        low = rows(db, """SELECT p.sku,p.name,b.name branch,p.minimum,
+                   COALESCE((SELECT SUM(quantity) FROM movements WHERE product=p.id),0)
+                   - COALESCE((SELECT SUM(bm.quantity) FROM batch_movements bm JOIN stock_batches sb ON sb.id=bm.batch
+                       WHERE sb.product=p.id AND sb.expiry IS NOT NULL AND sb.expiry!='' AND sb.expiry<?),0) available
+                   FROM products p JOIN branches b ON b.id=p.branch
+                   WHERE ? OR p.branch=? ORDER BY p.name,p.id""",today(),role=='owner',user['branch'])
+        low = [r for r in low if r['available']<=r['minimum']]
+        return intro+card('Low stock, excluding expired batches',
+            f'<p>{len(low)} items at or below their reorder threshold. Showing up to 30.</p>'+
+            table(['Branch','SKU','Item','Sellable stock','Threshold'],
+                  [(r['branch'],r['sku'],r['name'],r['available'],r['minimum']) for r in low[:30]])+
+            '<a class="chip" href="/inventory">Open inventory</a>')
+    return intro+card('Choose a shortcut','<p>This question is not available for your login. Try one of the options above.</p>')
+
+
 def view(db, user, token, page, query):
     role = user['role']
     branch = user['branch']
@@ -520,7 +571,10 @@ def view(db, user, token, page, query):
     def build(action, fields, label):
         return form(action,fields,label,token)
     if page == '':
-        return dashboard(db,user)
+        return card('Start here','<div class="shift-links"><a class="chip" href="/assistant">Ask Store Assistant</a>'
+                    '<a class="chip" href="/history">Sales reports</a><a class="chip" href="/shifts">Cash closing</a></div>')+dashboard(db,user)
+    if page == 'assistant':
+        return assist_view(db,user,query,shifts)
     if page == 'counters':
         result = card('Branch directory',table(['ID','Branch'],[(b['id'],b['name']) for b in branches]))
         if own:
@@ -593,14 +647,28 @@ def view(db, user, token, page, query):
         request = values.get('request') or secrets.token_hex(16)
         fields = f'<input type="hidden" name="shift" value="{selected}"><input type="hidden" name="request" value="{e(request)}"><input type="hidden" name="revision" value="{rev}">'
         if shift['mode']=='bills':
-            fields += field('bill','Unique bill number',value=values.get('bill',''))
+            fields += field('bill','Bill number',value=values.get('bill',''))
+            fields += '<div class="quick-bill" data-js hidden><button class="chip" type="button" data-bill-number>Suggest bill number</button></div>'
             associates = [u for u in staff if u['role']=='sales' and u['active'] and u['branch_name']==shift['branch_name']]
             fields += select('associate','Sales associate',choices(associates),True)
-            fields += f'<label class="wide">Items, one SKU,quantity pair per line<textarea name="items" rows="3">{e(values.get("items",""))}</textarea></label>'
+            catalogue = rows(db,'SELECT sku,name,price FROM products WHERE branch=? ORDER BY name,sku',detail['branch'])
+            options = ''.join(f'<option value="{e(p["sku"])}" label="{e(p["name"])}" data-price="{p["price"]}"></option>'
+                              for p in catalogue if ',' not in p['sku'] and not any(c in p['sku'] for c in '\r\n'))
+            if options:
+                fields += ('<div class="wide quick-add" data-js hidden><label>Find item by name or SKU'
+                           '<input id="quick-sku" list="quick-catalogue" autocomplete="off" placeholder="Type an item name or SKU"></label>'
+                           '<datalist id="quick-catalogue">'+options+'</datalist>'
+                           '<label>Qty<input id="quick-qty" inputmode="numeric" maxlength="5" value="1"></label>'
+                           '<button type="button" data-add-item>Add item</button><p class="wide" id="quick-status" role="status"></p></div>')
+            fields += f'<label class="wide">Bill items (SKU, quantity)<textarea name="items" rows="3">{e(values.get("items",""))}</textarea></label>'
+            if options:
+                fields += ('<div class="wide quick-pay" data-js hidden><span id="bill-due">Add items to calculate the bill</span>'
+                           '<button type="button" class="chip" data-pay="cash">Set full cash</button>'
+                           '<button type="button" class="chip" data-pay="upi">Set full UPI</button></div>')
         else:
             fields += field('bills','Bill count',kind='number',value=values.get('bills',''),required=False)
         fields += ''.join(field(k,label,value=values.get(k,''),required=False) for k,label in zip((*PAYMENTS,'discount','remarks'),('Cash ₹','UPI ₹','Card ₹','Other ₹','Credit ₹','Discount ₹','Remarks')))
-        result += card(f'{shift["counter"]} · {shift["mode"].title()}',f'<p>{e(shift["branch_name"])} · {e(shift["cashier"])} · {e(shift["day"])}</p><p class="sale-meta"><output id="sale-total">₹0.00</output><span id="save-status" role="status">{"Draft restored" if draft else "Draft saves after you type"}</span></p>'+form('sale',fields,'Confirm sale',token,f'id="sale-form" data-associate="{e(values.get("associate",""))}"'))
+        result += card(f'{shift["counter"]} · {shift["mode"].title()}',f'<p>{e(shift["branch_name"])} · {e(shift["cashier"])} · {e(shift["day"])}</p><p class="sale-meta"><output id="sale-total">₹0.00</output><span id="save-status" role="status">{"Draft restored" if draft else "Draft saves after you type"}</span></p>'+form('sale',fields,'Confirm sale',token,f'id="sale-form" data-associate="{e(values.get("associate",""))}" data-business-day="{e(shift["day"])}"'))
         if role in MANAGERS and shift['mode']=='bills':
             mapping_fields = ''.join(field('map_'+key,key.title()+' column',required=False) for key in ('bill',*PAYMENTS,'discount'))
             csv_input = (f'<input type="hidden" name="shift" value="{selected}">'
