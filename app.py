@@ -582,8 +582,10 @@ def view(db, user, token, page, query):
             return card('Sales entry','<div class="empty">There are no open shifts assigned to this account.</div>')
         result = '<div class="shift-links">'+''.join(f'<a class="chip" href="/entry?shift={s["id"]}">#{s["id"]} {e(s["counter"])} · {e(s["label"])}</a>' for s in open_shifts)+'</div>'
         selected = int(query.get('shift') or open_shifts[0]['id'])
-        shift = next((s for s in open_shifts if s['id']==selected),None)
-        need(shift, 'Select an open shift.')
+        shift = next((s for s in open_shifts if s['id']==selected), None)
+        if shift is None:
+            return result + card('Choose an open shift',
+                                 '<p role="alert">This shift is no longer open. Select the correct counter above before entering another sale.</p>')
         detail = shift_for(db,user,selected)
         draft = one(db,'SELECT * FROM drafts WHERE user=? AND shift=?',user['id'],selected)
         values = json.loads(draft['payload']) if draft else {}
@@ -750,7 +752,7 @@ def app(env, respond):
                 return out(json.dumps({'message':message}),mime='application/json')
             args = {'msg':message}
             if path in {'sale','import'}:
-                args['shift'] = data['shift'] if path=='import' else ''
+                args['shift'] = data['shift']
             return redirect('/'+RETURN[path]+'?'+urlencode(args))
         if path=='login' or (not path and user['role'] not in FINANCE):
             return redirect('/'+{'cashier':'entry','inventory':'inventory','sales':'attendance'}.get(user['role'],'settings'))
@@ -831,31 +833,47 @@ def check_backup(path):
     with close_connection(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as backup:
         need(backup.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Backup integrity check failed.')
         need(not backup.execute('PRAGMA foreign_key_check').fetchone(),'Broken backup foreign key.')
-        need(backup.execute("SELECT COUNT(*) FROM users WHERE role='owner'").fetchone()[0]>0,'No owner in backup.')
+        need(backup.execute("SELECT COUNT(*) FROM users WHERE role='owner' AND active=1").fetchone()[0]>0,'No active owner in backup.')
+        tables = {row[0] for row in backup.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        expected = {'branches','users','counters','shifts','sales','sessions','products','movements'}
+        need(expected <= tables,'Backup does not contain the Sai Mart store tables.')
 
 
-def backup_database(destination):
-    need(DB.is_file(),'Initialize the database before making a backup.')
+def make_database_copy(source_path, destination):
+    source_uri = source_path.resolve().as_uri() + '?mode=ro'
+    need(source_path.is_file(),'Select an existing Sai Mart database or backup.')
+    need(not any(Path(str(destination)+suffix).exists() for suffix in ('-wal','-shm','-journal')),
+         'Choose a new filename without existing SQLite companion files.')
     descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     os.close(descriptor)
     try:
-        with close_connection(connection()) as source, close_connection(connection(destination)) as target:
-            source.backup(target)
+        with close_connection(sqlite3.connect(source_uri, uri=True, timeout=15)) as source, close_connection(connection(destination)) as target:
+            source.backup(target, pages=256)
             target.execute('DELETE FROM sessions')
             target.commit()
+            # A backup should be a standalone file with no SQLite sidecars.
+            need(target.execute('PRAGMA journal_mode=DELETE').fetchone()[0]=='delete',
+                 'Could not make the backup a standalone file.')
         check_backup(destination)
     except BaseException:
-        # The path was created exclusively by this call; never touch a previous backup.
+        # The destination was reserved by this run. Existing database files are never overwritten.
         destination.unlink(missing_ok=True)
         raise
 
 
+def restore_copy(snapshot, destination):
+    need(destination.resolve() != DB.resolve(),'A restore copy must not replace the live database.')
+    check_backup(snapshot)
+    make_database_copy(snapshot,destination)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('command',choices=['init','serve','backup','check-backup','local-start','local-backup'])
+    parser.add_argument('command',choices=['init','serve','backup','check-backup','local-start','local-backup','restore-copy'])
     parser.add_argument('--host',default='127.0.0.1')
     parser.add_argument('--port',type=int,default=8765)
     parser.add_argument('--file',type=Path)
+    parser.add_argument('--target',type=Path)
     args = parser.parse_args()
 
     def initialize():
@@ -887,6 +905,7 @@ def main():
                 initialize()
         need(DB.is_file(),'Initialize the database first.')
         with close_connection(connection()) as db, db:
+            db.execute('PRAGMA journal_mode=WAL')
             finance.migrate(db)
             purchasing.migrate(db)
         with make_server(args.host,args.port,app,server_class=ThreadedServer) as server:
@@ -904,8 +923,13 @@ def main():
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             destination = directory / ('sai-mart-'+datetime.now(ZONE).strftime('%Y%m%d-%H%M%S-%f')+'.sqlite')
         need(destination,'Provide a new backup path using --file.')
-        backup_database(destination)
+        make_database_copy(DB, destination)
         print(f'Verified database snapshot: {destination.resolve()}')
+    elif args.command=='restore-copy':
+        need(args.file and args.file.is_file() and args.target,
+             'Use --file for the verified snapshot and --target for a new database.')
+        restore_copy(args.file,args.target)
+        print(f'Verified recovery copy: {args.target.resolve()}')
     else:
         need(args.file and args.file.is_file(),'Provide an existing backup using --file.')
         check_backup(args.file)

@@ -73,9 +73,9 @@ python app.py backup --file backup-2026-11-27.sqlite
 python app.py check-backup --file backup-2026-11-27.sqlite
 ```
 
-On Windows, run `Backup-Sai-Mart.cmd` to create and verify a new timestamped snapshot in the database folder’s `backups` directory. Keep a separate encrypted copy away from the counter PC.
+On Windows, run `Backup-Sai-Mart.cmd` to create and verify a new timestamped snapshot in the database folder’s `backups` directory. Keep a separate encrypted copy away from the counter PC. Double-click `Verify-Sai-Mart-Recovery.cmd` and enter a backup path to open a verified copy on port 8767. Use the credentials from the backup date and compare sales, stock and shift totals. The tool saves the copy under `recovery-copies`; it never replaces the live store. Treat recovery copies as sensitive and remove them when no longer needed.
 
-Snapshots contain business data and account password hashes. Store them in an encrypted restricted location. Configure your host to run and monitor the commands on a schedule. To test a restore, copy the checked snapshot to a new database path, set `SAI_DB` to that copy, launch on a separate port and verify sales and login there. Preserve the existing database and its associated WAL files during any incident.
+Snapshots contain business data and account password hashes. Store them in an encrypted restricted location. If hosted, configure your host to run and monitor the commands on a schedule. To test a restore, copy the checked snapshot to a new database path, set `SAI_DB` to that copy, launch on a separate port and verify sales and login there. Preserve the existing database and its associated WAL files during any incident.
 
 ## Deployment status
 

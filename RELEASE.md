@@ -13,6 +13,7 @@
 
 - The Windows x64 client ZIP has an offline runtime; the source-only distribution needs Python 3.11+ and dependencies. Double-click `Start-Sai-Mart.cmd` and create an owner account. The real shop has no default credentials.
 - `Start-Sai-Mart-Demo.cmd` runs an isolated temporary database with sample stock and a sale.
+- The recovery launcher opens a verified copy on its own port and cannot replace the live database. Sale confirmation keeps the selected open counter.
 - The sales register now includes a downloadable PDF receipt for individual bills. It is not a GST tax invoice.
 - Use `Backup-Sai-Mart.cmd` for a timestamped, integrity-checked copy. It does not overwrite an earlier snapshot. Retain a separate, encrypted copy.
 - Hosting remains separate. The Render blueprint uses a persistent disk and checks database connectivity without exposing store records.

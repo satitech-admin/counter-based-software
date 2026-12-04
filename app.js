@@ -71,7 +71,8 @@ if (sale) {
       const response = await fetch('/sale', {method:'POST',headers:{'X-Sai-JSON':'1'},body:new URLSearchParams(new FormData(sale))});
       const result = await response.json();
       if (response.ok) {
-        window.location.assign('/entry?msg=' + encodeURIComponent(result.message));
+        const params = new URLSearchParams({shift: sale.elements.shift.value, msg: result.message});
+        window.location.assign('/entry?' + params);
         return;
       }
       status.textContent = result.message;

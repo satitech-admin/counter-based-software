@@ -100,12 +100,34 @@ class LaunchTest(unittest.TestCase):
                 with contextlib.closing(sqlite3.connect(snapshot)) as backup:
                     self.assertEqual(backup.execute('SELECT count(*) FROM sessions').fetchone()[0],0)
                     self.assertEqual(backup.execute('SELECT count(*) FROM sales').fetchone()[0],1)
+                recovery = db.with_name('recovery.sqlite')
+                invalid = db.with_name('invalid.sqlite')
+                invalid.write_text('not a sqlite database')
+                self.assertNotEqual(self.cli('restore-copy','--file',str(snapshot),'--target',str(db)).returncode,0)
+                self.assertNotEqual(self.cli('restore-copy','--file',str(invalid),'--target',str(recovery)).returncode,0)
+                self.assertFalse(recovery.exists())
+                result = self.cli('restore-copy','--file',str(snapshot),'--target',str(recovery))
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertNotEqual(self.cli('restore-copy','--file',str(snapshot),'--target',str(recovery)).returncode,0)
+                with contextlib.closing(sqlite3.connect(recovery)) as restored:
+                    self.assertEqual(restored.execute('SELECT bill FROM sales').fetchone()[0], 'QA-001')
+                    self.assertEqual(restored.execute('SELECT COUNT(*) FROM sessions').fetchone()[0],0)
+                with contextlib.closing(sqlite3.connect(db)) as live:
+                    self.assertGreater(live.execute('SELECT COUNT(*) FROM sessions').fetchone()[0],0)
+
 
             with self.server('serve'):
                 owner, _ = self.login('owner')
                 self.assertIn(b'QA-001',self.request(owner,'/history')[2])
                 self.assertIn(b'QA Cashier',self.request(owner,'/history')[2])
                 self.assertIn(b'QA Counter',self.request(owner,'/history')[2])
+
+            self.env.update(SAI_DB=str(recovery),SAI_BRAND='Sai Mart - RECOVERY COPY ONLY')
+            with self.server('serve'):
+                owner, _ = self.login('owner')
+                self.assertIn(b'RECOVERY COPY ONLY',self.request(owner,'/')[2])
+                self.assertIn(b'QA-001',self.request(owner,'/history')[2])
+                self.assertTrue(self.request(owner,'/receipt?sale=1')[2].startswith(b'%PDF'))
 
     def test_demo_keeps_real_store_separate(self):
         with tempfile.TemporaryDirectory(prefix='sai-real-store-') as tmp:

@@ -85,6 +85,18 @@ class RetailTest(unittest.TestCase):
                 db.execute('DELETE FROM sales')
         self.assertEqual(self.request('/audit',cookie=self.cashier)[0],400)
 
+    def test_confirming_sale_preserves_active_counter(self):
+        payload = dict(shift=3,request=secrets.token_hex(16),cash='10',bills=1)
+        response = self.post('sale',payload)
+        self.assertEqual(response[0],303)
+        self.assertIn('shift=3',response[1]['Location'])
+        self.assertIn(b'name="shift" value="3"', self.request('/entry',cookie=self.owner,query='shift=3')[2])
+        with app.connection() as db:
+            db.execute("UPDATE shifts SET status='closed' WHERE id=3")
+        page = self.request('/entry',cookie=self.owner,query='shift=3')[2]
+        self.assertIn(b'This shift is no longer open', page)
+        self.assertNotIn(b'id="sale-form"', page)
+
     def test_concurrent_counters_and_duplicate(self):
         second,third = self.login('north'),self.login('second')
         payload = self.sale()
