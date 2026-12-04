@@ -5,7 +5,7 @@ This release is a single-PC retail application with a persistent database, indiv
 ## Install the live store on a Windows x64 PC
 
 1. Extract the full live-store ZIP into a writable, restricted folder on the shop PC. The Windows x64 bundle contains its own runtime and does not require a separate Python installation or an internet connection.
-2. Double-click `Start-Sai-Mart.cmd`. On a fresh store, the browser opens **First-time store setup**. Create an owner login, password and first branch. If the browser does not open, copy the private setup URL printed in the launcher window, including the setup key. Do not share that URL.
+2. Optionally run `Check-Sai-Mart.cmd` to verify storage, report exports and an existing database without changing shop records. Then double-click `Start-Sai-Mart.cmd`. On a fresh store, the browser opens **First-time store setup**. Create an owner login, password and first branch. If the browser does not open, copy the private setup URL printed in the launcher window, including the setup key. Do not share that URL.
 3. After setup, sign in with the credentials you just created. Existing stores go directly to sign-in at `http://127.0.0.1:8765/`.
 4. Keep the launcher window open while working. Reopen the same folder each day to use the same database. Back up existing records before upgrading; do not start entering new records in a fresh copy by mistake.
 5. Add counters and individual cashier accounts. Load opening stock, set opening cash, then open a shift. Verify the first recorded sale, the receipt and shift closing. Save a verified closing backup.

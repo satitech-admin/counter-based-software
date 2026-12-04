@@ -1,12 +1,16 @@
 """Prepare the persistent database and start the production WSGI process."""
 
 import os
+from contextlib import closing
 from pathlib import Path
+
+
+DATA_MOUNT = Path('/var/data')
 
 
 def prepare_database():
     os.umask(0o077)
-    mount = Path('/var/data')
+    mount = DATA_MOUNT.resolve()
     configured_db = os.environ.get('SAI_DB')
     if not configured_db or Path(configured_db).resolve().parent != mount:
         raise RuntimeError('Set SAI_DB to a database file directly under /var/data.')
@@ -16,7 +20,7 @@ def prepare_database():
         raise RuntimeError('Enable secure cookies for HTTPS with SAI_SECURE_COOKIE=1.')
 
     import app
-    with app.connection() as db:
+    with closing(app.connection(Path(configured_db).resolve())) as db, db:
         if not app.one(db, "SELECT name FROM sqlite_master WHERE type='table' AND name='users'"):
             db.executescript((app.ROOT/'schema.sql').read_text())
         app.finance.migrate(db)

@@ -153,12 +153,14 @@ if (sale) {
     if (submitting) return;
     submitting = true;
     clearTimeout(timer);
-    const button = sale.querySelector('button');
-    button.disabled = true;
+    const values = new URLSearchParams(new FormData(sale));
+    const locked = Array.from(sale.elements).filter(field => !field.disabled);
+    for (const field of locked) field.disabled = true;
     status.textContent = 'Confirming sale…';
     await active;
+    values.set('revision', sale.elements.revision.value);
     try {
-      const response = await fetch('/sale', {method:'POST',headers:{'X-Sai-JSON':'1'},body:new URLSearchParams(new FormData(sale))});
+      const response = await fetch('/sale', {method:'POST',headers:{'X-Sai-JSON':'1'},body:values});
       const result = await response.json();
       if (response.ok) {
         const params = new URLSearchParams({shift: sale.elements.shift.value, msg: result.message});
@@ -170,7 +172,7 @@ if (sale) {
       status.textContent = 'Confirmation unavailable. Keep this tab open and retry when connected.';
     }
     submitting = false;
-    button.disabled = false;
+    for (const field of locked) field.disabled = false;
   });
   totals();
 }

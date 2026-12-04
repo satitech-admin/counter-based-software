@@ -9,6 +9,12 @@
 | 5. Intelligence | Multi-branch oversight for one organization, period sales, cashier and counter rankings, targets and in-dashboard alerts | Incentives, scheduled summaries, official WhatsApp/email, advanced forecasting, AI assistant and multiple isolated organizations |
 | 6. Reliability and delivery | Database write locking, unique keys, audit events, draft conflict detection, single-tab reconnect retry, PWA metadata, backup/check commands and local source handover | Persistent offline queue, device authorization, production hosting, automated backup monitoring, independent security review and browser/PWA acceptance |
 
+## Audit updates
+
+- Sale confirmation captures the cashier’s current entries, locks editing until the result comes back and preserves split payments.
+- Excel sales amounts are numbers that can be summed in Excel; bill numbers remain text so leading zeroes are preserved.
+- A second launcher reports an occupied port without starting setup against a different folder. The installation check validates basic reporting and database integrity without modifying existing records.
+
 ## Local launch and backup
 
 - The Windows x64 client ZIP has an offline runtime; the source-only distribution needs Python 3.11+ and dependencies. Double-click `Start-Sai-Mart.cmd` and create an owner account. The real shop has no default credentials.

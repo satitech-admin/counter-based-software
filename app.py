@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import sqlite3
+import socket
 import time
 import zipfile
 from contextlib import closing as close_connection
@@ -21,7 +22,7 @@ from html import escape
 from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode
-from wsgiref.simple_server import WSGIServer, make_server
+from wsgiref.simple_server import WSGIServer, WSGIRequestHandler, make_server
 from socketserver import ThreadingMixIn
 from xml.sax.saxutils import escape as xml_escape
 from zoneinfo import ZoneInfo
@@ -122,7 +123,7 @@ def table(headers, records, receipts=None):
 
 
 def form(action, content, button, token, attrs=''):
-    return f'<form method="post" action="/{action}" {attrs}><input type="hidden" name="csrf" value="{e(token)}"><div class="fields">{content}</div><button>{e(button)}</button></form>'
+    return f'<form method="post" action="/{action}" {attrs}><input type="hidden" name="csrf" value="{e(token)}"><div class="fields">{content}</div><button type="submit">{e(button)}</button></form>'
 
 
 def scope(user, branch):
@@ -445,10 +446,16 @@ def report_table(sales, formatted=True):
     return headers, result
 
 
-def xlsx(headers, values):
-    def cell(value):
-        return f'<c t="inlineStr"><is><t>{xml_escape(str(value))}</t></is></c>'
-    sheet = ''.join('<row>' + ''.join(cell(value) for value in row) + '</row>' for row in [headers, *values])
+def xlsx(headers, values, numeric_columns=()):
+    def cell(value, numeric=False):
+        text = str(value)
+        if numeric and re.fullmatch(r'-?[0-9]+(?:\.[0-9]{1,2})?', text):
+            return f'<c t="n"><v>{text}</v></c>'
+        clean = ''.join(ch for ch in text if ch in '\t\n\r' or
+                        ' ' <= ch <= '\ud7ff' or '\ue000' <= ch <= '\ufffd' or ord(ch)>0xffff)
+        return f'<c t="inlineStr"><is><t xml:space="preserve">{xml_escape(clean)}</t></is></c>'
+    sheet = '<row>'+''.join(cell(value) for value in headers)+'</row>'
+    sheet += ''.join('<row>' + ''.join(cell(value,i in numeric_columns) for i,value in enumerate(row)) + '</row>' for row in values)
     content = {
         '[Content_Types].xml': '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
         '_rels/.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
@@ -878,7 +885,7 @@ def app(env, respond):
                 net = sum(revenue(r)-r['refunded'] for r in sales)
                 payload = exchange.sales_pdf(BRAND,start,end,now(),headers,records,rupees(net).replace('₹','INR '))
             else:
-                payload = xlsx(headers,records)
+                payload = xlsx(headers,records,{0,*range(7,len(headers))})
             return out(payload,mime=FORMAT[fmt],headers=[('Content-Disposition',f'attachment; filename="sai-mart-sales.{fmt}"')])
         return out(layout(title,view(db,user,token,path,query),user,token,path,query.get('msg','')))
     except (ValueError,KeyError,sqlite3.IntegrityError) as error:
@@ -898,6 +905,19 @@ def app(env, respond):
 
 class ThreadedServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
+    allow_reuse_address = os.name != 'nt'
+
+    def server_bind(self):
+        if os.name=='nt':
+            self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        super().server_bind()
+
+
+class LocalRequestHandler(WSGIRequestHandler):
+    def log_request(self, code='-', size='-'):
+        # The first-run URL is private. Never repeat its query string in access logs.
+        route = self.path.partition('?')[0]
+        self.log_message('"%s %s" %s %s', self.command, route, str(code), str(size))
 
 
 def owner_configured():
@@ -970,16 +990,46 @@ def create_initial_owner(login,name,branch,password,repeat):
         db.execute("INSERT INTO users(login,name,password,role) VALUES(?,?,?,'owner')",(login,name,password_hash(password)))
 
 
+def check_installation():
+    import tempfile
+    from openpyxl import load_workbook
+    import defusedxml  # Required for safe workbook import.
+    import PIL.Image  # ReportLab image dependency bundled with the release.
+    required = ('app.css','app.js','schema.sql','phase2.sql','inventory.sql','local_setup.py')
+    need(all((ROOT/name).is_file() for name in required),
+         'Some software files are missing. Extract the entire ZIP again into a single folder.')
+    with tempfile.TemporaryFile(dir=DB.resolve().parent):
+        pass
+    book = load_workbook(io.BytesIO(xlsx(['Amount'],[['25.50']],{0})), read_only=True)
+    try:
+        need(book.active['A2'].value==25.5,'Excel export check failed.')
+    finally:
+        book.close()
+    pdf = exchange.receipt_pdf(BRAND,'Install check',0,today(),'Check branch','Check counter',[],[('Total','INR 0.00')])
+    need(pdf.startswith(b'%PDF-'),'PDF export check failed.')
+    print('PASS: Required files, storage permissions, Excel and PDF.')
+    if DB.is_file():
+        with close_connection(sqlite3.connect(DB.resolve().as_uri()+'?mode=ro',uri=True,timeout=5)) as db:
+            need(db.execute('PRAGMA quick_check').fetchone()[0]=='ok','Database check failed. Stop billing and verify your backup.')
+            need(db.execute('PRAGMA foreign_key_check').fetchone() is None,'Database references failed validation. Verify your backup.')
+        print('PASS: Existing database integrity checked without changing shop records.')
+    else:
+        print('Fresh installation: no shop database yet. Use Start-Sai-Mart.cmd to create it.')
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('command',choices=['init','serve','backup','check-backup','local-start','local-backup','restore-copy'])
+    parser.add_argument('command',choices=['init','serve','backup','check-backup','local-start','local-backup','restore-copy','local-check'])
     parser.add_argument('--host',default='127.0.0.1')
     parser.add_argument('--port',type=int,default=8765)
     parser.add_argument('--file',type=Path)
     parser.add_argument('--target',type=Path)
+    parser.add_argument('--no-browser',action='store_true',help='Start without opening the default browser.')
     args = parser.parse_args()
 
-    if args.command=='init':
+    if args.command=='local-check':
+        check_installation()
+    elif args.command=='init':
         need(not owner_configured(),'An owner already exists.')
         login = input('Owner login: ')
         name = input('Owner name: ')
@@ -1003,16 +1053,28 @@ def main():
                 db.execute('PRAGMA journal_mode=WAL')
                 finance.migrate(db)
                 purchasing.migrate(db)
-        with make_server(args.host,args.port,handler,server_class=ThreadedServer) as server:
+        try:
+            server = make_server(args.host,args.port,handler,server_class=ThreadedServer,
+                                 handler_class=LocalRequestHandler)
+        except OSError as exc:
+            if args.port and (exc.errno in {48,98,10048} or getattr(exc,'winerror',None) in {10048,10013}):
+                raise ValueError(f'Port {args.port} is already in use. Close the older Sai Mart window before starting this folder.') from None
+            raise
+        with server:
             url = f'http://{args.host}:{server.server_port}'
             entry = url+(setup.launch_path() if setup else '/')
             print(f'Open {entry}',flush=True)
             if setup:
                 print('First time: open this private setup link and create your owner account.',flush=True)
             print('Keep this window open while using Sai Mart.',flush=True)
-            if local:
+            if local and not args.no_browser:
                 import webbrowser
-                webbrowser.open(entry)
+                try:
+                    opened = webbrowser.open(entry)
+                except (webbrowser.Error, OSError):
+                    opened = False
+                if not opened:
+                    print('Open the address printed above in your browser.',flush=True)
             server.serve_forever()
     elif args.command in {'backup','local-backup'}:
         destination = args.file
@@ -1038,5 +1100,5 @@ if __name__=='__main__':
     os.umask(0o077)
     try:
         main()
-    except (ValueError, OSError, sqlite3.Error) as error:
+    except (ValueError, OSError, sqlite3.Error, ImportError) as error:
         raise SystemExit(str(error)) from None

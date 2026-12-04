@@ -4,6 +4,7 @@ import http.cookiejar
 import os
 from pathlib import Path
 import secrets
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -20,7 +21,7 @@ class LaunchTest(unittest.TestCase):
     @contextlib.contextmanager
     def server(self, command):
         with subprocess.Popen(
-            [sys.executable, 'app.py', command, '--port', '0'],
+            [sys.executable, 'app.py', command, '--port', '0', '--no-browser'],
             cwd=ROOT, env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, encoding='utf-8',
         ) as process:
@@ -76,6 +77,10 @@ class LaunchTest(unittest.TestCase):
                 jar = http.cookiejar.CookieJar()
                 return jar, build_opener(ProxyHandler({}),HTTPCookieProcessor(jar))
 
+            check = self.cli('local-check')
+            self.assertEqual(check.returncode,0,check.stderr)
+            self.assertIn('Fresh installation',check.stdout)
+            self.assertFalse(db.exists())
             with self.server('local-start'):
                 self.assertTrue(self.setup_path.startswith('/setup?key='))
                 jar, wizard = initializer()
@@ -145,6 +150,10 @@ class LaunchTest(unittest.TestCase):
                 self.assertIn(b'QA Cashier',self.request(owner,'/history')[2])
                 self.assertIn(b'QA Counter',self.request(owner,'/history')[2])
 
+            check = self.cli('local-check')
+            self.assertEqual(check.returncode,0,check.stderr)
+            self.assertIn('Existing database integrity',check.stdout)
+
             self.env.update(SAI_DB=str(recovery),SAI_BRAND='Sai Mart - RECOVERY COPY ONLY')
             with self.server('serve'):
                 owner, _ = self.login('owner')
@@ -158,11 +167,26 @@ class LaunchTest(unittest.TestCase):
             db = Path(tmp)/'store.sqlite'
             self.env = dict(os.environ, SAI_DB=str(db), SAI_SECURE_COOKIE='0',
                             PYTHONIOENCODING='utf-8', BROWSER='nonexistent-test-browser')
-            init = subprocess.run([sys.executable,'app.py','init'],cwd=ROOT,env=self.env,
-                                  input='owner\nExisting Owner\nExisting Branch\n'+self.password+'\n'+self.password+'\n',
+            code = "import os,app; p=os.environ['SAI_QA_PASSWORD']; app.create_initial_owner('owner','Existing Owner','Existing Branch',p,p)"
+            init = subprocess.run([sys.executable,'-c',code],cwd=ROOT,
+                                  env=dict(self.env,SAI_QA_PASSWORD=self.password),
                                   capture_output=True,text=True,timeout=10)
             self.assertEqual(init.returncode,0,init.stderr)
             with self.server('local-start'):
                 self.assertEqual(self.setup_path,'/')
                 client, _ = self.login('owner')
                 self.assertIn(b'Existing Owner',self.request(client,'/')[2])
+
+    def test_occupied_port_explained_without_creating_database(self):
+        with tempfile.TemporaryDirectory(prefix='sai-busy-port-') as tmp:
+            db = Path(tmp)/'store.sqlite'
+            self.env = dict(os.environ,SAI_DB=str(db),PYTHONIOENCODING='utf-8')
+            with socket.socket() as listener:
+                if os.name=='nt':
+                    listener.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+                listener.bind(('127.0.0.1',0))
+                listener.listen(1)
+                result = self.cli('local-start','--no-browser','--port',str(listener.getsockname()[1]))
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('already in use',result.stderr)
+            self.assertFalse(db.exists())
