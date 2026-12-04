@@ -1,4 +1,4 @@
-# Sai Mart | Windows x64 client handover
+# Sai Mart | Live-store Windows x64 handover
 
 | Phase | Pilot implementation | Remaining for the full brief |
 | --- | --- | --- |
@@ -12,7 +12,7 @@
 ## Local launch and backup
 
 - The Windows x64 client ZIP has an offline runtime; the source-only distribution needs Python 3.11+ and dependencies. Double-click `Start-Sai-Mart.cmd` and create an owner account. The real shop has no default credentials.
-- `Start-Sai-Mart-Demo.cmd` runs an isolated temporary database with sample stock and a sale. It offers one-click, password-free owner and cashier demo buttons. The real shop login continues to require an owner or employee password.
+- This distributor ZIP opens the real store only. First-time browser setup requires a private local link and creates exactly one owner and one branch. Sample records and demo login are not shipped. Existing store databases are not reinitialized.
 - The recovery launcher opens a verified copy on its own port and cannot replace the live database. Sale confirmation keeps the selected open counter.
 - Cashiers can find items by name/SKU, merge quantities, suggest an unused-style bill reference derived from the request, and fill the full cash or UPI amount without overwriting an existing split.
 - Store Assistant provides read-only local shortcuts and Hinglish keyword queries for limited daily reports.
@@ -24,4 +24,4 @@
 
 Twelve automated integration tests exercise the WSGI app and isolated SQLite databases. They cover login, denied access, cross-branch restrictions, overlapping counter entry, duplicate retry, draft recovery and conflict, split payments, inventory deduction, refund limits, expense-aware till reconciliation, closing approval, date filters, CSV and XLSX contents, CSV import rollback, mapped XLSX import, a generated PDF, refund request approval across tills, credit balance and closing revision preservation, backup restoration, partial supplier receipts, duplicate and excess-quantity checks, supplier liabilities, transfer permissions, batch and cost preservation, expired-stock exclusion and bill-linked restocking. JavaScript syntax is checked with Node.
 
-An additional end-to-end test starts the actual HTTP server, creates and signs in the owner, records a cashier sale, prevents a duplicate retry, downloads PDF and Excel, verifies a snapshot and confirms that the sale survives a restart. The Render tests check boot-time migration and configuration. Receipt authorization, isolated demo startup, and protection of the real store database are also tested. The supplied Windows binaries and launchers still need acceptance on the target Windows PC. Live hosting, visual/browser acceptance, and PWA installation are not covered by the HTTP test.
+An additional end-to-end test starts the actual HTTP server, creates and signs in the owner, records a cashier sale, prevents a duplicate retry, downloads PDF and Excel, verifies a snapshot and confirms that the sale survives a restart. The Render tests check boot-time migration and configuration. Receipt authorization, private browser setup, an empty initial store, and protection of the existing store database are also tested. The supplied Windows binaries and launchers still need acceptance on the target Windows PC. Live hosting, visual/browser acceptance, and PWA installation are not covered by the HTTP test.

@@ -744,9 +744,8 @@ def app(env, respond):
     path = env.get('PATH_INFO','/').strip('/')
     method = env['REQUEST_METHOD']
     secure = '; Secure' if os.environ.get('SAI_SECURE_COOKIE') == '1' else ''
-    demo = env.get('sai.local_sample_app') is True
-    login_cookie = 'sai_demo_login' if demo else 'sai_login'
-    session_cookie = 'sai_demo_session' if demo else 'sai_session'
+    login_cookie = 'sai_login'
+    session_cookie = 'sai_session'
     def out(body, status='200 OK', mime='text/html; charset=utf-8', headers=()):
         if isinstance(body,str):
             body = body.encode()
@@ -758,9 +757,6 @@ def app(env, respond):
         return ('Set-Cookie',f'{name}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}')
     def redirect(target,headers=()):
         return out('', '303 See Other', headers=[('Location',target),*headers])
-    if demo and (env.get('REMOTE_ADDR') != '127.0.0.1' or not
-                 re.fullmatch(r'(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?',env.get('HTTP_HOST',''))):
-        return out('The sample only opens on this computer.', '403 Forbidden', 'text/plain; charset=utf-8')
     if method=='GET' and path=='healthz':
         try:
             db_uri = DB.resolve().as_uri() + '?mode=ro'
@@ -798,30 +794,16 @@ def app(env, respond):
                              WHERE s.token=? AND s.expires>? AND u.active=1''',hashlib.sha256(token.encode()).hexdigest(),moment)
         if method=='GET' and not user:
             nonce = login_token if re.fullmatch(r'[a-f0-9]{48}',login_token) else secrets.token_hex(24)
-            if demo:
-                body = '<p>Practice with sample records only. No real shop data is connected.</p>'
-                for role,label in [('owner','Open Owner Demo'),('cashier','Open Cashier Demo')]:
-                    body += form('demo-login',f'<input type="hidden" name="demo_role" value="{role}">',label,nonce)
-                title, card_title = 'Choose your demo', 'No password needed'
-            else:
-                fields = field('login','Employee ID or owner login')+field('password','Password','password')
-                body = form('login',fields,'Sign in',nonce)
-                title, card_title = 'Sign in', 'Access your workspace'
-            return out(layout(title,card(card_title,body)),headers=[set_cookie(login_cookie,nonce,900)])
+            fields = field('login','Employee ID or owner login')+field('password','Password','password')
+            fields += '<button class="chip" type="button" data-toggle-password hidden>Show password</button>'
+            body = form('login',fields,'Sign in',nonce)
+            message = 'Owner account created. Sign in with the ID and password you just set.' if env.get('QUERY_STRING')=='setup=done' else ''
+            return out(layout('Sign in',card('Access your workspace',body),message=message),headers=[set_cookie(login_cookie,nonce,900)])
         if method=='POST':
             size = int(env.get('CONTENT_LENGTH') or '0')
             need(0 < size <= 350000, 'Invalid request size.')
             data = {k:v[-1] for k,v in parse_qs(env['wsgi.input'].read(size).decode(),keep_blank_values=True,max_num_fields=50).items()}
-            if path=='demo-login':
-                need(demo, 'Use your store login for the real shop.')
-                need(login_token and hmac.compare_digest(login_token,data.get('csrf','')), 'Reload the demo page and retry.')
-                role = data.get('demo_role','')
-                need(role in {'owner','cashier'},'Choose a demo role.')
-                account = one(db,'SELECT id FROM users WHERE login=? AND role=? AND active=1','demo-'+role,role)
-                need(account, 'Demo data is unavailable. Restart the demo.')
-                return sign_in(account)
             if path=='login':
-                need(not demo, 'Use the Open Owner Demo or Open Cashier Demo button.')
                 need(login_token and hmac.compare_digest(login_token,data.get('csrf','')), 'Reload the sign-in page and retry.')
                 login = data['login'].strip().lower()
                 throttle = 'ip:'+env.get('REMOTE_ADDR','local')
@@ -965,6 +947,29 @@ def restore_copy(snapshot, destination):
     make_database_copy(snapshot,destination)
 
 
+def create_initial_owner(login,name,branch,password,repeat):
+    login, name, branch = login.strip().lower(),name.strip(),branch.strip()
+    need(bool(re.fullmatch(r'[a-zA-Z0-9_.-]{2,40}',login)),
+         'Use 2 to 40 letters, numbers, dots, hyphens or underscores for the login ID.')
+    need(0<len(name)<=100 and 0<len(branch)<=120,'Enter an owner name and first branch name.')
+    need(12<=len(password)<=128,'Use a password of 12 to 128 characters.')
+    need(password==repeat,'Passwords do not match.')
+    with close_connection(connection()) as db, db:
+        tables = {r[0] for r in rows(db,"SELECT name FROM sqlite_master WHERE type='table'")}
+        if tables:
+            need('users' in tables and not one(db,"SELECT 1 FROM users") and
+                 'branches' in tables and not one(db,"SELECT 1 FROM branches"),
+                 'This database already has shop records. Start the existing shop or restore a verified backup.')
+        db.executescript((ROOT/'schema.sql').read_text())
+        finance.migrate(db)
+        purchasing.migrate(db)
+        db.execute('BEGIN IMMEDIATE')
+        need(not one(db,"SELECT 1 FROM users") and not one(db,"SELECT 1 FROM branches"),
+             'An owner or branch already exists.')
+        db.execute('INSERT INTO branches(name) VALUES(?)',(branch,))
+        db.execute("INSERT INTO users(login,name,password,role) VALUES(?,?,?,'owner')",(login,name,password_hash(password)))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('command',choices=['init','serve','backup','check-backup','local-start','local-backup','restore-copy'])
@@ -974,45 +979,40 @@ def main():
     parser.add_argument('--target',type=Path)
     args = parser.parse_args()
 
-    def initialize():
-        login = input('Owner login: ').strip().lower()
-        name = input('Owner name: ').strip()
-        branch = input('First branch name: ').strip()
-        password = getpass.getpass('Owner password (12+ characters): ')
-        need(re.fullmatch(r'[a-zA-Z0-9_.-]{2,40}',login) and name and branch and 12<=len(password)<=128,'Invalid owner information.')
-        need(password==getpass.getpass('Repeat password: '),'Passwords do not match.')
-        with close_connection(connection()) as db, db:
-            db.executescript((ROOT/'schema.sql').read_text())
-            finance.migrate(db)
-            purchasing.migrate(db)
-            db.execute('BEGIN IMMEDIATE')
-            need(not one(db,"SELECT id FROM users WHERE role='owner'"),'An owner already exists.')
-            db.execute('INSERT INTO branches(name) VALUES(?)',(branch,))
-            db.execute("INSERT INTO users(login,name,password,role) VALUES(?,?,?,'owner')",(login,name,password_hash(password)))
-        print('Workspace initialized.')
-
     if args.command=='init':
         need(not owner_configured(),'An owner already exists.')
-        initialize()
+        login = input('Owner login: ')
+        name = input('Owner name: ')
+        branch = input('First branch name: ')
+        password = getpass.getpass('Owner password (12+ characters): ')
+        create_initial_owner(login,name,branch,password,getpass.getpass('Repeat password: '))
+        print('Workspace initialized.')
     elif args.command in {'serve','local-start'}:
         local = args.command=='local-start'
+        handler = app
+        setup = None
         if local:
             need(args.host=='127.0.0.1','Local Start listens on this computer only.')
             if not owner_configured():
-                print('First run: create your own owner account.')
-                initialize()
-        need(DB.is_file(),'Initialize the database first.')
-        with close_connection(connection()) as db, db:
-            db.execute('PRAGMA journal_mode=WAL')
-            finance.migrate(db)
-            purchasing.migrate(db)
-        with make_server(args.host,args.port,app,server_class=ThreadedServer) as server:
-            url = f'http://{args.host}:{server.server_port}/'
-            print(f'Open {url}',flush=True)
+                from local_setup import LocalSetup
+                setup = LocalSetup(app,create_initial_owner,layout)
+                handler = setup
+        if setup is None:
+            need(DB.is_file(),'Initialize the database first.')
+            with close_connection(connection()) as db, db:
+                db.execute('PRAGMA journal_mode=WAL')
+                finance.migrate(db)
+                purchasing.migrate(db)
+        with make_server(args.host,args.port,handler,server_class=ThreadedServer) as server:
+            url = f'http://{args.host}:{server.server_port}'
+            entry = url+(setup.launch_path() if setup else '/')
+            print(f'Open {entry}',flush=True)
+            if setup:
+                print('First time: open this private setup link and create your owner account.',flush=True)
             print('Keep this window open while using Sai Mart.',flush=True)
             if local:
                 import webbrowser
-                webbrowser.open(url)
+                webbrowser.open(entry)
             server.serve_forever()
     elif args.command in {'backup','local-backup'}:
         destination = args.file

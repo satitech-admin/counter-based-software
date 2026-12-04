@@ -271,7 +271,7 @@ class RetailTest(unittest.TestCase):
         nonce_cookie = headers['Set-Cookie'].split(';')[0]
         result = self.request('/demo-login','POST',{'demo_role':'owner','csrf':nonce_cookie.split('=')[1]},nonce_cookie)
         self.assertEqual(result[0],400)
-        self.assertIn(b'Use your store login',result[2])
+        self.assertIn(b'Session expired or form invalid',result[2])
 
     def test_store_assistant_reads_scoped_sales_and_stock(self):
         self.assertEqual(self.post('sale',self.sale(),self.cashier)[0],303)

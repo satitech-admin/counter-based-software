@@ -1,24 +1,28 @@
-SAI MART | QUICK START
+SAI MART LIVE STORE | WINDOWS QUICK START
 
-Windows 10/11 x64: extract the entire ZIP to a writable folder.
-The delivery bundle has its own Python runtime and works locally after extraction.
-If the Runtime folder is absent, this is the source-only package; install Python
-3.11+ and use the manual setup in README.md.
+1. Extract the entire ZIP on a Windows 10/11 x64 shop PC.
+2. Open the Sai-Mart folder and double-click Start-Sai-Mart.cmd.
+3. On the first run, the browser opens First-time store setup.
+   Choose the owner login ID, owner name, first branch and a password of
+   at least 12 characters. Enter the password again and create the account.
+4. Sign in using the ID and password you just set.
+5. Keep the black launcher window open. Reuse the same folder every day.
 
-DEMO: Double-click Start-Sai-Mart-Demo.cmd. Choose Open Owner Demo or Open Cashier Demo in the browser. No password is
-needed. The demo opens at http://127.0.0.1:8766/ with sample stock and one sale. Never enter real records in the demo.
+If the browser does not open on the first run, copy the full private setup
+link printed after Open in the black window. Do not share the setup key.
+After setup, sign in at http://127.0.0.1:8765/.
 
-REAL SHOP: Double-click Start-Sai-Mart.cmd. Create the owner login, first branch
-and a unique password (12+ characters). Sign in at http://127.0.0.1:8765/.
-Keep the console window open. The real shop starts empty.
+FIRST SHIFT
+Owner: add a counter, add an individual cashier login, load opening stock
+as needed, then open a shift with the actual opening cash.
+Cashier: enter a bill, verify payment, confirm the sale and print a receipt.
+Owner: review Sales & reports, approve closing and take a backup.
 
-FIRST SALE: Counters & branches > add counter; Employees > add cashier;
-Shifts & closing > open shift; sign in as the cashier > Sales entry > Confirm sale.
-Reports: Sales & reports > apply dates > Download PDF or Excel.
-Individual bill: Sales & reports > PDF receipt (not a GST tax invoice).
+BACKUP AND RECOVERY
+At closing, run Backup-Sai-Mart.cmd. Keep an encrypted copy off this PC.
+Use Verify-Sai-Mart-Recovery.cmd to open a verified separate copy.
+If upgrading an existing shop, back up first and follow README.md so you
+keep the intended live database. Never send the live database to others.
 
-BACKUP: Double-click Backup-Sai-Mart.cmd, then keep an encrypted copy on a
-separate drive. For an existing installation, follow the upgrade steps in
-README.md before creating a new database. Never share the database or backups.
-
-This package runs locally on one Windows PC. No public live link is included.
+Single-PC release. No sample data, demo logins, public hosting, bank
+confirmation or GST tax invoicing are included.

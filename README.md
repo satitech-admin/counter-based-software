@@ -1,33 +1,16 @@
 # Sai Mart Smart Retail Management System
 
-This release is a local retail pilot with a persistent database, individual logins, counter sales, stock and shift controls. It starts with an empty database. The archive contains application source, an initial schema and automated tests.
+This release is a single-PC retail application with a persistent database, individual logins, counter sales, stock and shift controls. It starts with an empty database. The archive contains application source, an initial schema and automated tests.
 
-## Start the pilot
+## Install the live store on a Windows x64 PC
 
-1. Extract the full archive into a writable folder. The **Windows x64 delivery bundle** includes Python and dependencies; it does not need a separate installation or internet to start. The source-only package requires Python 3.11 or newer.
-2. **Windows shortcut:** double-click `Start-Sai-Mart.cmd`. The first run prompts you to create the owner login (the source-only package also installs dependencies). It opens the local website in your default browser. The terminal must stay open. After setup, keep running the launcher from the same extracted folder so you continue using the same database.
-3. **Manual setup (alternative):** open a terminal in the extracted `Sai-Mart` folder. On Windows, use `py` in place of `python`.
-4. Run `python -m pip install -r requirements.txt`, then run `python app.py init`. Enter your owner login, name, first branch and a unique password of at least 12 characters. The password prompt hides keystrokes.
-5. Run `python app.py serve`. Open [the local workspace](http://127.0.0.1:8765/) and sign in.
-6. Leave the terminal running while using the app. Restart the same command to reopen the same database. Keep the generated database file in place.
+1. Extract the full live-store ZIP into a writable, restricted folder on the shop PC. The Windows x64 bundle contains its own runtime and does not require a separate Python installation or an internet connection.
+2. Double-click `Start-Sai-Mart.cmd`. On a fresh store, the browser opens **First-time store setup**. Create an owner login, password and first branch. If the browser does not open, copy the private setup URL printed in the launcher window, including the setup key. Do not share that URL.
+3. After setup, sign in with the credentials you just created. Existing stores go directly to sign-in at `http://127.0.0.1:8765/`.
+4. Keep the launcher window open while working. Reopen the same folder each day to use the same database. Back up existing records before upgrading; do not start entering new records in a fresh copy by mistake.
+5. Add counters and individual cashier accounts. Load opening stock, set opening cash, then open a shift. Verify the first recorded sale, the receipt and shift closing. Save a verified closing backup.
 
-Python's IANA timezone database is required. On Windows installations where `Asia/Kolkata` is unavailable, install it with `py -m pip install tzdata`.
-
-## Try the demo without creating shop records
-
-Launch `Start-Sai-Mart-Demo.cmd`. Choose **Open Owner Demo** or **Open Cashier Demo** in the browser. The demo does not need a password. The demo uses port 8766 and a disposable database. It starts with one sample sale and sample stock. Use the regular launcher on port 8765 for the real shop; it starts empty. Never enter live shop details in the demo.
-
-## Owner and manager workflow
-
-- In **Counters & branches**, add counters to the desired branch. The owner can create additional branches. A branch manager operates within their assigned branch.
-- In **Employees**, create individual staff logins. Give each employee their initial password directly and have them change it in **Account**. Cashiers need a cashier account assigned to the branch whose counter they operate.
-- In **Shifts & closing**, open a shift against a cashier, counter and business date. Pick **Shift summary** for one end-of-shift total, or **Individual bills** to enter each bill and optionally deduct items from stock. Use one mode for the whole shift.
-- Review individual and combined results in **Overview** and **Sales & reports**. The date filter defaults to today in Asia/Kolkata. The application stores amounts as paise and treats credit as a sale rather than a cash receipt.
-- Record safe deposits or withdrawals and account for branch expenses. For a cash expense paid from the till, link it to the relevant open shift.
-- Review the closing register and approve submitted closings. Expected cash is opening cash plus cash sales and deposits less withdrawals, linked cash refunds and linked cash expenses, plus cash collected against earlier credit sales. Approval preserves the recorded amounts and variance. Managers can reopen a pending close with a recorded reason. The daily cash closing view aggregates approved snapshots by branch and business date.
-- For a refund, copy the Sale ID from **Sales & reports**, choose its original payment method, enter an amount and explain the reason. Refunds cannot exceed that method's original payment balance. Cashiers can request refunds for their own sales. Managers can approve or reject requests with a reason. If the original shift is closed, post a cash refund to an open till in the same branch. Refunds affect the displayed net value of the original sale and remain visible by refund date in the refund register.
-- Use **Inventory** to add products and record stock receipts or adjustments. Bill items deduct stock when the sale is confirmed. Shift summaries leave stock alone.
-- For cashiers, the dashboard's cashier totals show the sale under the user who operated the till. Monthly target progress attributes each sale to its selected sales associate when present and otherwise to the cashier. Store totals count each sale once.
+The separate source-only distribution needs Python 3.11+ and its requirements. Manual administration and hosted initialization use an interactive terminal and `python app.py init`. Do not run it against an existing shop.
 
 ## Quick billing and Store Assistant
 
@@ -84,7 +67,7 @@ Snapshots contain business data and account password hashes. Store them in an en
 
 ## Deployment status
 
-The built-in server is for the local pilot. A shared production installation requires an authorized host and domain, a production WSGI server, TLS, `SAI_SECURE_COOKIE=1`, a persistent volume, off-host backup scheduling, and acceptance testing with the store’s approved configuration. Keep this version on one server instance serving one organization. It supports multiple branches inside that organization. No public deployment or existing POS connection is included.
+The built-in launcher is for a single Windows PC. A shared production installation requires an authorized host and domain, a production WSGI server, TLS, `SAI_SECURE_COOKIE=1`, a persistent volume, off-host backup scheduling, and acceptance testing with the store’s approved configuration. Keep this version on one server instance serving one organization. It supports multiple branches inside that organization. No public deployment or existing POS connection is included.
 
 Run `python -m unittest -v` from this folder to verify the automated test suite without touching real sales. The launch test uses a disposable database and tests the actual HTTP server, a duplicate sale retry, PDF/Excel downloads, a verified snapshot and a restart. See `RELEASE.md` for the six-phase status and verification scope.
 

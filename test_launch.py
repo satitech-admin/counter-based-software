@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
 from app import ROOT, today
@@ -25,10 +25,10 @@ class LaunchTest(unittest.TestCase):
             stderr=subprocess.STDOUT, text=True, encoding='utf-8',
         ) as process:
             try:
-                process.stdin.write('owner\nTest Owner\nMain Branch\n'+self.password+'\n'+self.password+'\n')
-                process.stdin.flush()
                 self.assertRegex(line := process.stdout.readline() if command=='serve' else self.wait_for_url(process), r'Open http://127\.0\.0\.1:\d+')
-                self.base = line.split()[1].rstrip('/')
+                launch = urlsplit(line.split()[1])
+                self.base = f'{launch.scheme}://{launch.netloc}'
+                self.setup_path = launch.path + ('?'+launch.query if launch.query else '')
                 yield
             finally:
                 process.terminate()
@@ -72,7 +72,31 @@ class LaunchTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='sai-launch-') as tmp:
             db = Path(tmp)/'store.sqlite'
             self.env = dict(os.environ, SAI_DB=str(db), SAI_SECURE_COOKIE='0', BROWSER='nonexistent-test-browser', PYTHONIOENCODING='utf-8')
+            def initializer():
+                jar = http.cookiejar.CookieJar()
+                return jar, build_opener(ProxyHandler({}),HTTPCookieProcessor(jar))
+
             with self.server('local-start'):
+                self.assertTrue(self.setup_path.startswith('/setup?key='))
+                jar, wizard = initializer()
+                with self.assertRaises(AssertionError) as denied:
+                    self.request(wizard,'/setup?key=invalid')
+                self.assertIn('private setup link',str(denied.exception))
+                self.assertIn(b'Create the first owner account',self.request(wizard,self.setup_path)[2])
+                self.assertFalse(db.exists())
+                csrf = next(c.value for c in jar if c.name=='sai_owner_setup')
+                data = dict(login='owner',name='Test Owner',branch='Main Branch',password=self.password,repeat=self.password,csrf=csrf)
+                with self.assertRaises(AssertionError) as mismatch:
+                    self.request(wizard,'/setup',{**data,'repeat':'Different-password'})
+                self.assertIn('Passwords do not match',str(mismatch.exception))
+                self.assertFalse(db.exists())
+                self.assertIn(b'Owner account created',self.request(wizard,'/setup',data)[2])
+                with contextlib.closing(sqlite3.connect(db)) as clean:
+                    self.assertEqual(clean.execute('SELECT COUNT(*) FROM sales').fetchone()[0],0)
+                    self.assertEqual(clean.execute('SELECT COUNT(*) FROM products').fetchone()[0],0)
+                    self.assertEqual(clean.execute('SELECT COUNT(*) FROM users').fetchone()[0],1)
+                with self.assertRaises(AssertionError):
+                    self.request(wizard,'/setup',data)
                 owner, token = self.login('owner')
                 self.assertEqual(self.request(owner, '/healthz')[2], b'Sai Mart ready')
                 self.post(owner, token, 'counter', branch=1, name='QA Counter')
@@ -128,39 +152,17 @@ class LaunchTest(unittest.TestCase):
                 self.assertIn(b'QA-001',self.request(owner,'/history')[2])
                 self.assertTrue(self.request(owner,'/receipt?sale=1')[2].startswith(b'%PDF'))
 
-    def test_demo_keeps_real_store_separate(self):
-        with tempfile.TemporaryDirectory(prefix='sai-real-store-') as tmp:
-            original = Path(tmp)/'real.sqlite'
-            unchanged = b'no demo access to this sentinel'
-            original.write_bytes(unchanged)
-            self.env = dict(os.environ, SAI_DB=str(original), PYTHONIOENCODING='utf-8')
-            with subprocess.Popen([sys.executable,'demo_start.py','--port','0','--no-browser'],
-                    cwd=ROOT, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    text=True, encoding='utf-8') as demo:
-                try:
-                    lines = [demo.stdout.readline() for _ in range(3)]
-                    self.assertIn('DEMO ONLY',lines[0])
-                    self.assertIn('No password',lines[1])
-                    self.base = lines[2].split()[1].rstrip('/')
-                    jar = http.cookiejar.CookieJar()
-                    client = build_opener(ProxyHandler({}), HTTPCookieProcessor(jar))
-                    page = self.request(client,'/')[2]
-                    self.assertIn(b'Open Owner Demo',page)
-                    self.assertIn(b'Open Cashier Demo',page)
-                    self.assertNotIn(b'type="password"',page)
-                    csrf = next(c.value for c in jar if c.name=='sai_demo_login')
-                    self.assertEqual(self.request(client,'/demo-login',dict(demo_role='owner',csrf=csrf))[0],200)
-                    self.assertTrue(any(c.name=='sai_demo_session' for c in jar))
-                    self.assertFalse(any(c.name=='sai_session' for c in jar))
-                    self.assertIn(b'DEMO-1001',self.request(client,'/history')[2])
-                    self.assertIn(b'DEMO ONLY',self.request(client,'/')[2])
-                    jar2 = http.cookiejar.CookieJar()
-                    cashier = build_opener(ProxyHandler({}),HTTPCookieProcessor(jar2))
-                    self.request(cashier,'/')
-                    token = next(c.value for c in jar2 if c.name=='sai_demo_login')
-                    self.assertEqual(self.request(cashier,'/demo-login',dict(demo_role='cashier',csrf=token))[0],200)
-                    self.assertIn(b'Demo Cashier',self.request(cashier,'/entry')[2])
-                finally:
-                    demo.terminate()
-                    demo.communicate(timeout=8)
-            self.assertEqual(original.read_bytes(),unchanged)
+    def test_reopening_existing_store_does_not_offer_setup(self):
+        self.password = 'test-'+secrets.token_hex(10)
+        with tempfile.TemporaryDirectory(prefix='sai-existing-') as tmp:
+            db = Path(tmp)/'store.sqlite'
+            self.env = dict(os.environ, SAI_DB=str(db), SAI_SECURE_COOKIE='0',
+                            PYTHONIOENCODING='utf-8', BROWSER='nonexistent-test-browser')
+            init = subprocess.run([sys.executable,'app.py','init'],cwd=ROOT,env=self.env,
+                                  input='owner\nExisting Owner\nExisting Branch\n'+self.password+'\n'+self.password+'\n',
+                                  capture_output=True,text=True,timeout=10)
+            self.assertEqual(init.returncode,0,init.stderr)
+            with self.server('local-start'):
+                self.assertEqual(self.setup_path,'/')
+                client, _ = self.login('owner')
+                self.assertIn(b'Existing Owner',self.request(client,'/')[2])

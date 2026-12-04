@@ -1,4 +1,17 @@
 'use strict';
+const passwordToggle = document.querySelector('[data-toggle-password]');
+if (passwordToggle) {
+  const passwordFields = passwordToggle.closest('form').querySelectorAll('input[type=password]');
+  passwordToggle.hidden = false;
+  passwordToggle.setAttribute('aria-pressed','false');
+  passwordToggle.addEventListener('click', () => {
+    const show = passwordFields[0].type === 'password';
+    for (const field of passwordFields) field.type = show ? 'text' : 'password';
+    passwordToggle.textContent = show ? 'Hide password' : 'Show password';
+    passwordToggle.setAttribute('aria-pressed',String(show));
+  });
+}
+
 document.querySelector('[data-print]')?.addEventListener('click', () => window.print());
 const filters = document.querySelector('[data-filters]');
 if (filters) {
