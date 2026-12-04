@@ -1,0 +1,33 @@
+name: Native Windows Release Check
+on:
+  push:
+    branches: [qa/windows-release-20261204]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Check out public release candidate
+        shell: pwsh
+        run: |
+          git clone https://github.com/satitech-admin/counter-based-software.git .
+          git checkout --detach $env:GITHUB_SHA
+      - name: Assemble pinned Windows runtime and run tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip' -OutFile python-portable.zip
+          if ((Get-FileHash python-portable.zip -Algorithm SHA256).Hash -ne '9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38') { throw 'Runtime checksum failed' }
+          Expand-Archive python-portable.zip -DestinationPath Runtime
+          python -m pip download --dest wheels --platform win_amd64 --python-version 3.13 --implementation cp --abi cp313 --only-binary=:all: openpyxl==3.1.5 reportlab==4.4.9 defusedxml==0.7.1 tzdata==2026.6 et-xmlfile==2.0.0 pillow==13.0.0 charset-normalizer==3.5.3
+          if ($LASTEXITCODE -ne 0) { throw 'Windows dependency download failed' }
+          python -c "import pathlib,zipfile; [zipfile.ZipFile(w).extractall('Runtime/Vendor') for w in pathlib.Path('wheels').glob('*.whl')]"
+          Remove-Item Runtime/Vendor/PIL/_avif.*-win_amd64.pyd
+          @('python313.zip', '.', 'Vendor', '..') | Set-Content Runtime/python313._pth -Encoding ascii
+          & ./Runtime/python.exe -X utf8 app.py local-check
+          if ($LASTEXITCODE -ne 0) { throw 'Windows installer preflight failed' }
+          & ./Runtime/python.exe -X utf8 -m unittest -v
+          if ($LASTEXITCODE -ne 0) { throw 'Windows integration tests failed' }
+          node --test test_quick_sale.js

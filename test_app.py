@@ -263,6 +263,22 @@ class RetailTest(unittest.TestCase):
             self.assertEqual({row['lot']:row['balance'] for row in app.purchasing.batches(db,1)},{'OLD':3,'NEW':2})
             self.assertEqual(db.execute('SELECT COUNT(*) FROM refunds').fetchone()[0],0)
 
+    def test_xlsx_amounts_are_numeric_and_bill_ids_remain_text(self):
+        from openpyxl import load_workbook
+        self.assertEqual(self.post('sale',dict(shift=1,bill='00017',request=secrets.token_hex(16),
+                                              cash='9.75',upi='10.50'),self.cashier)[0],303)
+        response = self.request('/history',cookie=self.owner,query='format=xlsx')
+        self.assertEqual(response[0],200)
+        book = load_workbook(io.BytesIO(response[2]),read_only=True)
+        try:
+            data = list(book.active.values)
+            self.assertEqual(data[1][2],'00017')
+            self.assertEqual(data[1][7],9.75)
+            self.assertEqual(data[1][8],10.5)
+            self.assertEqual(data[1][14],20.25)
+        finally:
+            book.close()
+
     def test_real_shop_never_accepts_demo_login(self):
         code, headers, page = self.request('/')
         self.assertEqual(code, 200)
