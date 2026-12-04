@@ -1,4 +1,4 @@
-# Sai Mart | Inventory and Purchasing release
+# Sai Mart | Windows-ready local pilot
 
 | Phase | Pilot implementation | Remaining for the full brief |
 | --- | --- | --- |
@@ -9,8 +9,14 @@
 | 5. Intelligence | Multi-branch oversight for one organization, period sales, cashier and counter rankings, targets and in-dashboard alerts | Incentives, scheduled summaries, official WhatsApp/email, advanced forecasting, AI assistant and multiple isolated organizations |
 | 6. Reliability and delivery | Database write locking, unique keys, audit events, draft conflict detection, single-tab reconnect retry, PWA metadata, backup/check commands and local source handover | Persistent offline queue, device authorization, production hosting, automated backup monitoring, independent security review and browser/PWA acceptance |
 
+## Local launch and backup
+
+- Double-click `Start-Sai-Mart.cmd` on Windows with Python 3.11+ installed. The first run uses internet access to install dependencies and prompts for an owner account. There are no shared or default credentials.
+- Use `Backup-Sai-Mart.cmd` for a timestamped, integrity-checked copy. It does not overwrite an earlier snapshot. Retain a separate, encrypted copy.
+- Hosting remains separate. The Render blueprint uses a persistent disk and checks database connectivity without exposing store records.
+
 ## Verification
 
 Twelve automated integration tests exercise the WSGI app and isolated SQLite databases. They cover login, denied access, cross-branch restrictions, overlapping counter entry, duplicate retry, draft recovery and conflict, split payments, inventory deduction, refund limits, expense-aware till reconciliation, closing approval, date filters, CSV and XLSX contents, CSV import rollback, mapped XLSX import, a generated PDF, refund request approval across tills, credit balance and closing revision preservation, backup restoration, partial supplier receipts, duplicate and excess-quantity checks, supplier liabilities, transfer permissions, batch and cost preservation, expired-stock exclusion and bill-linked restocking. JavaScript syntax is checked with Node.
 
-A Chromium smoke test was attempted, but the local Chromium wrapper pointed to an unavailable executable. Browser layout, PWA installation and reconnect behavior require acceptance testing. No live URL was created or verified.
+An additional end-to-end test starts the actual HTTP server, creates and signs in the owner, records a cashier sale, prevents a duplicate retry, downloads PDF and Excel, verifies a snapshot and confirms that the sale survives a restart. The Render tests check boot-time migration and configuration. The Windows launcher has not been run on a Windows computer. Live hosting, visual/browser acceptance, and PWA installation are not covered by the HTTP test.

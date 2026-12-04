@@ -14,6 +14,7 @@ import secrets
 import sqlite3
 import time
 import zipfile
+from contextlib import closing as close_connection
 from datetime import date, datetime, timedelta
 from html import escape
 from http.cookies import SimpleCookie
@@ -671,6 +672,14 @@ def app(env, respond):
         return ('Set-Cookie',f'{name}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}')
     def redirect(target,headers=()):
         return out('', '303 See Other', headers=[('Location',target),*headers])
+    if method=='GET' and path=='healthz':
+        try:
+            db_uri = DB.resolve().as_uri() + '?mode=ro'
+            with close_connection(sqlite3.connect(db_uri, uri=True, timeout=2)) as health_db:
+                health_db.execute('SELECT 1 FROM users LIMIT 1').fetchone()
+        except sqlite3.Error:
+            return out('Unavailable', '503 Service Unavailable', 'text/plain; charset=utf-8')
+        return out('Sai Mart ready', mime='text/plain; charset=utf-8')
     if method=='GET' and path in STATIC:
         return out((ROOT/path).read_bytes(),mime=STATIC[path])
     if method not in {'GET','POST'}:
@@ -775,54 +784,103 @@ class ThreadedServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
 
 
+def owner_configured():
+    if not DB.is_file():
+        return False
+    with close_connection(sqlite3.connect(DB.resolve().as_uri()+'?mode=ro', uri=True)) as db:
+        if not one(db, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'"):
+            return False
+        return bool(one(db, "SELECT 1 FROM users WHERE role='owner'"))
+
+
+def check_backup(path):
+    with close_connection(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as backup:
+        need(backup.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Backup integrity check failed.')
+        need(not backup.execute('PRAGMA foreign_key_check').fetchone(),'Broken backup foreign key.')
+        need(backup.execute("SELECT COUNT(*) FROM users WHERE role='owner'").fetchone()[0]>0,'No owner in backup.')
+
+
+def backup_database(destination):
+    need(DB.is_file(),'Initialize the database before making a backup.')
+    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.close(descriptor)
+    try:
+        with close_connection(connection()) as source, close_connection(connection(destination)) as target:
+            source.backup(target)
+            target.execute('DELETE FROM sessions')
+            target.commit()
+        check_backup(destination)
+    except BaseException:
+        # The path was created exclusively by this call; never touch a previous backup.
+        destination.unlink(missing_ok=True)
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('command',choices=['init','serve','backup','check-backup'])
+    parser.add_argument('command',choices=['init','serve','backup','check-backup','local-start','local-backup'])
     parser.add_argument('--host',default='127.0.0.1')
     parser.add_argument('--port',type=int,default=8765)
     parser.add_argument('--file',type=Path)
     args = parser.parse_args()
-    if args.command=='init':
-        with connection() as db:
+
+    def initialize():
+        login = input('Owner login: ').strip().lower()
+        name = input('Owner name: ').strip()
+        branch = input('First branch name: ').strip()
+        password = getpass.getpass('Owner password (12+ characters): ')
+        need(re.fullmatch(r'[a-zA-Z0-9_.-]{2,40}',login) and name and branch and 12<=len(password)<=128,'Invalid owner information.')
+        need(password==getpass.getpass('Repeat password: '),'Passwords do not match.')
+        with close_connection(connection()) as db, db:
             db.executescript((ROOT/'schema.sql').read_text())
             finance.migrate(db)
             purchasing.migrate(db)
+            db.execute('BEGIN IMMEDIATE')
             need(not one(db,"SELECT id FROM users WHERE role='owner'"),'An owner already exists.')
-            login = input('Owner login: ').strip().lower()
-            name = input('Owner name: ').strip()
-            branch = input('First branch name: ').strip()
-            password = getpass.getpass('Owner password (12+ characters): ')
-            need(re.fullmatch(r'[a-zA-Z0-9_.-]{2,40}',login) and name and branch and 12<=len(password)<=128,'Invalid owner information.')
-            need(password==getpass.getpass('Repeat password: '),'Passwords do not match.')
             db.execute('INSERT INTO branches(name) VALUES(?)',(branch,))
             db.execute("INSERT INTO users(login,name,password,role) VALUES(?,?,?,'owner')",(login,name,password_hash(password)))
         print('Workspace initialized.')
-    elif args.command=='serve':
+
+    if args.command=='init':
+        need(not owner_configured(),'An owner already exists.')
+        initialize()
+    elif args.command in {'serve','local-start'}:
+        local = args.command=='local-start'
+        if local:
+            need(args.host=='127.0.0.1','Local Start listens on this computer only.')
+            if not owner_configured():
+                print('First run: create your own owner account.')
+                initialize()
         need(DB.is_file(),'Initialize the database first.')
-        with connection() as db:
+        with close_connection(connection()) as db, db:
             finance.migrate(db)
             purchasing.migrate(db)
-        print(f'Open http://{args.host}:{args.port}',flush=True)
         with make_server(args.host,args.port,app,server_class=ThreadedServer) as server:
+            url = f'http://{args.host}:{server.server_port}/'
+            print(f'Open {url}',flush=True)
+            print('Keep this window open while using Sai Mart.',flush=True)
+            if local:
+                import webbrowser
+                webbrowser.open(url)
             server.serve_forever()
-    elif args.command=='backup':
-        need(args.file and DB.is_file(),'Provide a new backup path using --file.')
-        descriptor = os.open(args.file,os.O_WRONLY | os.O_CREAT | os.O_EXCL,0o600)
-        os.close(descriptor)
-        with connection() as source, connection(args.file) as destination:
-            source.backup(destination)
-            destination.execute('DELETE FROM sessions')
-            need(one(destination,'PRAGMA integrity_check')[0]=='ok','Backup integrity check failed.')
-        print('Database snapshot created and checked.')
+    elif args.command in {'backup','local-backup'}:
+        destination = args.file
+        if not destination and args.command=='local-backup':
+            directory = DB.resolve().parent / 'backups'
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            destination = directory / ('sai-mart-'+datetime.now(ZONE).strftime('%Y%m%d-%H%M%S-%f')+'.sqlite')
+        need(destination,'Provide a new backup path using --file.')
+        backup_database(destination)
+        print(f'Verified database snapshot: {destination.resolve()}')
     else:
         need(args.file and args.file.is_file(),'Provide an existing backup using --file.')
-        with sqlite3.connect(args.file.resolve().as_uri()+'?mode=ro',uri=True) as backup:
-            need(backup.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Backup integrity check failed.')
-            need(not backup.execute('PRAGMA foreign_key_check').fetchone(),'Broken backup foreign key.')
-            need(backup.execute("SELECT COUNT(*) FROM users WHERE role='owner'").fetchone()[0]>0,'No owner in backup.')
+        check_backup(args.file)
         print('Backup passed integrity, reference and owner checks.')
 
 
 if __name__=='__main__':
     os.umask(0o077)
-    main()
+    try:
+        main()
+    except (ValueError, OSError, sqlite3.Error) as error:
+        raise SystemExit(str(error)) from None

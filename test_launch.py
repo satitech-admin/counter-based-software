@@ -1,0 +1,107 @@
+"""Exercise first-run, login, sale, reports, restart, and recovery through real HTTP."""
+import contextlib
+import http.cookiejar
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
+
+from app import ROOT, today
+
+
+class LaunchTest(unittest.TestCase):
+    @contextlib.contextmanager
+    def server(self, command):
+        with subprocess.Popen(
+            [sys.executable, 'app.py', command, '--port', '0'],
+            cwd=ROOT, env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, encoding='utf-8',
+        ) as process:
+            try:
+                process.stdin.write('owner\nTest Owner\nMain Branch\n'+self.password+'\n'+self.password+'\n')
+                process.stdin.flush()
+                self.assertRegex(line := process.stdout.readline() if command=='serve' else self.wait_for_url(process), r'Open http://127\.0\.0\.1:\d+')
+                self.base = line.split()[1].rstrip('/')
+                yield
+            finally:
+                process.terminate()
+                process.communicate(timeout=8)
+
+    def wait_for_url(self, process):
+        seen = []
+        for line in process.stdout:
+            seen.append(line)
+            if 'Open http' in line:
+                return line
+        self.fail(''.join(seen))
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable,'app.py',*args], cwd=ROOT, env=self.env,
+                              capture_output=True, text=True, timeout=15)
+
+    def request(self, client, path, data=None, json_result=False):
+        headers = {'X-SAI-Json':'1'} if json_result else {}
+        req = Request(self.base + path, data=urlencode(data).encode() if data is not None else None, headers=headers)
+        try:
+            with client.open(req, timeout=5) as response:
+                return response.status, response.headers, response.read()
+        except HTTPError as error:
+            self.fail(error.geturl() + ' ' + error.read().decode('utf-8', errors='replace'))
+
+    def login(self, login):
+        jar = http.cookiejar.CookieJar()
+        client = build_opener(ProxyHandler({}), HTTPCookieProcessor(jar))
+        _, _, page = self.request(client, '/')
+        self.assertIn(b'Sign in',page)
+        token = next(c.value for c in jar if c.name=='sai_login')
+        self.assertEqual(self.request(client,'/login',dict(login=login,password=self.password,csrf=token))[0],200)
+        return client, next(c.value for c in jar if c.name=='sai_session')
+
+    def post(self, client, token, path, **data):
+        return self.request(client,'/'+path,dict(data,csrf=token),json_result=True)
+
+    def test_local_workflow_and_backup(self):
+        self.password = 'test-'+secrets.token_hex(10)
+        with tempfile.TemporaryDirectory(prefix='sai-launch-') as tmp:
+            db = Path(tmp)/'store.sqlite'
+            self.env = dict(os.environ, SAI_DB=str(db), SAI_SECURE_COOKIE='0', BROWSER='nonexistent-test-browser', PYTHONIOENCODING='utf-8')
+            with self.server('local-start'):
+                owner, token = self.login('owner')
+                self.assertEqual(self.request(owner, '/healthz')[2], b'Sai Mart ready')
+                self.post(owner, token, 'counter', branch=1, name='QA Counter')
+                self.post(owner, token, 'employee', branch=1, role='cashier', name='QA Cashier',
+                          password=self.password, login='cashier', target=0)
+                self.post(owner, token, 'shift', branch=1, counter=1, employee=2, label='Morning',
+                          day=today(), mode='bills', opening='50')
+                cashier, csrf = self.login('cashier')
+                sale = dict(shift=1, bill='QA-001', request=secrets.token_hex(16), cash='60', upi='40')
+                self.post(cashier, csrf, 'sale', **sale)
+                self.post(cashier, csrf, 'sale', **sale)  # Retry must not duplicate the sale.
+                for fmt, prefix in [('pdf', b'%PDF'), ('xlsx', b'PK')]:
+                    _, headers, body = self.request(owner, '/history?format='+fmt)
+                    self.assertTrue(body.startswith(prefix))
+                    self.assertIn('attachment',headers['Content-Disposition'])
+                self.assertEqual(self.cli('local-backup').returncode,0)
+                originals = list((db.parent/'backups').glob('sai-mart-*.sqlite'))
+                self.assertEqual(len(originals),1)
+                snapshot = originals[0]
+                self.assertEqual(self.cli('check-backup','--file',str(snapshot)).returncode,0)
+                original = snapshot.read_bytes()
+                self.assertNotEqual(self.cli('backup','--file',str(snapshot)).returncode,0)
+                self.assertEqual(snapshot.read_bytes(),original)
+                with contextlib.closing(sqlite3.connect(snapshot)) as backup:
+                    self.assertEqual(backup.execute('SELECT count(*) FROM sessions').fetchone()[0],0)
+                    self.assertEqual(backup.execute('SELECT count(*) FROM sales').fetchone()[0],1)
+
+            with self.server('serve'):
+                owner, _ = self.login('owner')
+                self.assertIn(b'QA-001',self.request(owner,'/history')[2])
+                self.assertIn(b'QA Cashier',self.request(owner,'/history')[2])
+                self.assertIn(b'QA Counter',self.request(owner,'/history')[2])

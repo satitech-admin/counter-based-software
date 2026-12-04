@@ -5,10 +5,11 @@ This release is a local retail pilot with a persistent database, individual logi
 ## Start the pilot
 
 1. Install Python 3.11 or newer. Extract this archive into a writable folder accessible only to the administrator.
-2. Open a terminal in the extracted `Sai-Mart` folder. On Windows, use `py` in place of `python`.
-3. Run `python -m pip install -r requirements.txt`, then run `python app.py init`. Enter your owner login, name, first branch and a unique password of at least 12 characters. The password prompt hides keystrokes.
-4. Run `python app.py serve`. Open [the local workspace](http://127.0.0.1:8765/) and sign in.
-5. Leave the terminal running while using the app. Restart the same command to reopen the same database. Keep the generated database file in place.
+2. **Windows shortcut:** double-click `Start-Sai-Mart.cmd`. The first run installs dependencies and prompts you to create the owner login. It opens the local website in your default browser. The terminal must stay open. After setup, keep running the launcher from the same extracted folder so you continue using the same database.
+3. **Manual setup (alternative):** open a terminal in the extracted `Sai-Mart` folder. On Windows, use `py` in place of `python`.
+4. Run `python -m pip install -r requirements.txt`, then run `python app.py init`. Enter your owner login, name, first branch and a unique password of at least 12 characters. The password prompt hides keystrokes.
+5. Run `python app.py serve`. Open [the local workspace](http://127.0.0.1:8765/) and sign in.
+6. Leave the terminal running while using the app. Restart the same command to reopen the same database. Keep the generated database file in place.
 
 Python's IANA timezone database is required. On Windows installations where `Asia/Kolkata` is unavailable, install it with `py -m pip install tzdata`.
 
@@ -68,13 +69,15 @@ python app.py backup --file backup-2026-11-27.sqlite
 python app.py check-backup --file backup-2026-11-27.sqlite
 ```
 
+On Windows, run `Backup-Sai-Mart.cmd` to create and verify a new timestamped snapshot in the database folder’s `backups` directory. Keep a separate encrypted copy away from the counter PC.
+
 Snapshots contain business data and account password hashes. Store them in an encrypted restricted location. Configure your host to run and monitor the commands on a schedule. To test a restore, copy the checked snapshot to a new database path, set `SAI_DB` to that copy, launch on a separate port and verify sales and login there. Preserve the existing database and its associated WAL files during any incident.
 
 ## Deployment status
 
 The built-in server is for the local pilot. A shared production installation requires an authorized host and domain, a production WSGI server, TLS, `SAI_SECURE_COOKIE=1`, a persistent volume, off-host backup scheduling, and acceptance testing with the store’s approved configuration. Keep this version on one server instance serving one organization. It supports multiple branches inside that organization. No public deployment or existing POS connection is included.
 
-Run `python -m unittest -v` from this folder to verify the automated test suite without touching real sales. See `RELEASE.md` for the six-phase status and verification scope.
+Run `python -m unittest -v` from this folder to verify the automated test suite without touching real sales. The launch test uses a disposable database and tests the actual HTTP server, a duplicate sale retry, PDF/Excel downloads, a verified snapshot and a restart. See `RELEASE.md` for the six-phase status and verification scope.
 
 ## Upgrading the original pilot
 

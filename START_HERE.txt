@@ -1,0 +1,21 @@
+SAI MART | WINDOWS QUICK START
+
+1. Install Python 3.11 or newer with the Windows Python launcher (py).
+2. Extract the entire ZIP. Do not run the application inside the ZIP viewer.
+3. Open the Sai-Mart folder and double-click Start-Sai-Mart.cmd.
+   The first run needs internet to install dependencies.
+4. Enter your own owner login, name, first branch and password (12+ characters).
+   The password may not show on screen as you type. There is no default password.
+5. Sign in at http://127.0.0.1:8765/ when the browser opens.
+   Keep the console window open while you are using the software.
+
+FIRST SALE: Counters & branches > add counter; Employees > add cashier;
+Shifts & closing > open a shift; sign in as the cashier > Sales entry.
+Owner reports: Sales & reports > select dates > Download PDF or Excel.
+
+BACKUP: Double-click Backup-Sai-Mart.cmd. Copy the verified backup to a
+separate, encrypted location. Keep the database and extracted folder private.
+This package starts empty. If upgrading an existing installation, use
+README.md > Upgrading the original pilot before entering new data.
+
+This package is for one local computer. It does not create a public live link.
