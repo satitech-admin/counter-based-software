@@ -103,10 +103,21 @@ def select(name, label, options, optional=False):
     return f'<label>{e(label)}<select name="{e(name)}" {"" if optional else "required"}>{items}</select></label>'
 
 
-def table(headers, records):
+def table(headers, records, receipts=None):
     if not records:
         return '<div class="empty">No records for this view.</div>'
-    return '<div class="table"><table><thead><tr>' + ''.join(f'<th>{e(h)}</th>' for h in headers) + '</tr></thead><tbody>' + ''.join('<tr>' + ''.join(f'<td>{e(v)}</td>' for v in record) + '</tr>' for record in records) + '</tbody></table></div>'
+    head = ''.join(f'<th>{e(h)}</th>' for h in headers)
+    if receipts is not None:
+        head += '<th scope="col">Receipt</th>'
+    body = []
+    for index, record in enumerate(records):
+        cells = ''.join(f'<td>{e(v)}</td>' for v in record)
+        if receipts is not None:
+            sale = receipts[index]
+            cells += (f'<td><a href="/receipt?sale={int(sale)}">PDF receipt</a></td>'
+                      if sale is not None else '<td>Shift summary</td>')
+        body.append('<tr>'+cells+'</tr>')
+    return '<div class="table"><table><thead><tr>'+head+'</tr></thead><tbody>'+''.join(body)+'</tbody></table></div>'
 
 
 def form(action, content, button, token, attrs=''):
@@ -604,7 +615,9 @@ def view(db, user, token, page, query):
         controls = f'<form class="print-hide" method="get" data-filters="{e(json.dumps(query))}"><div class="fields">{filters}</div><button>Apply filters</button></form>'
         totals = sum(revenue(r)-r['refunded'] for r in sales)
         actions = f'<div class="shift-links print-hide"><a class="chip" href="/history?{params}&format=csv">CSV</a><a class="chip" href="/history?{params}&format=xlsx">Excel</a><a class="chip" href="/history?{params}&format=pdf">Download PDF</a><button type="button" data-print>Print / Save PDF</button></div>'
-        markup = card('Filter sales',controls)+card('Sales register',f'<p>{e(start)} to {e(end)} · {len(sales)} records · {rupees(totals)} net sales</p>'+actions+table(*report_table(sales)))
+        headers, detail = report_table(sales)
+        receipts = [r['id'] if r['bill'] != 'SHIFT-SUMMARY' else None for r in sales]
+        markup = card('Filter sales',controls)+card('Sales register',f'<p>{e(start)} to {e(end)} · {len(sales)} records · {rupees(totals)} net sales</p>'+actions+table(headers,detail,receipts))
         if role in FINANCE:
             payments = [(key.title(),rupees(sum(r[key] for r in sales))) for key in PAYMENTS]
             markup += card('Payment breakdown before refunds',table(['Method','Amount'],payments))
@@ -741,6 +754,27 @@ def app(env, respond):
             return redirect('/'+RETURN[path]+'?'+urlencode(args))
         if path=='login' or (not path and user['role'] not in FINANCE):
             return redirect('/'+{'cashier':'entry','inventory':'inventory','sales':'attendance'}.get(user['role'],'settings'))
+        if path=='receipt':
+            need(user['role'] in FINANCE | {'cashier'})
+            query = parse_qs(env.get('QUERY_STRING',''),max_num_fields=5)
+            sale, shift = sales_row(db, user, int(query.get('sale',[''])[0]))
+            need(shift['mode']=='bills', 'Only individual bills have a receipt.')
+            location = one(db, '''SELECT b.name branch,c.name counter FROM counters c
+                                   JOIN branches b ON b.id=c.branch WHERE c.id=?''', shift['counter'])
+            details = rows(db, '''SELECT p.sku,p.name,i.quantity,i.price FROM items i
+                                   JOIN products p ON p.id=i.product WHERE i.sale=? ORDER BY p.sku''', sale['id'])
+            refunded = one(db,'SELECT COALESCE(SUM(amount),0) total FROM refunds WHERE sale=?', sale['id'])['total']
+            fmt = lambda value: f'INR {value//100}.{value%100:02}'
+            totals = [(key.upper() if key=='upi' else key.title(),fmt(sale[key])) for key in PAYMENTS if sale[key]]
+            if sale['discount']:
+                totals.append(('Discount already applied',fmt(sale['discount'])))
+            totals.append(('Total recorded',fmt(revenue(sale))))
+            if refunded:
+                totals.append(('Refunds recorded',fmt(refunded)))
+                totals.append(('Net after refunds',fmt(revenue(sale)-refunded)))
+            body = exchange.receipt_pdf(BRAND,sale['bill'],sale['id'],shift['day'],location['branch'],location['counter'],
+                                        [(d['sku'],d['name'],d['quantity'],fmt(d['price']),fmt(d['price']*d['quantity'])) for d in details],totals)
+            return out(body,mime=FORMAT['pdf'],headers=[('Content-Disposition', f'attachment; filename="sai-mart-receipt-{sale["id"]}.pdf"')])
         options = {key:(label,roles) for key,label,roles in NAV}
         need(path in options,'Page unavailable.')
         title,roles = options[path]

@@ -69,3 +69,37 @@ def sales_pdf(brand, start, end, generated, headers, records, total):
                Paragraph(escape(f'{start} to {end} · {len(records)} sales · Net sales {total}'),styles['Normal']),
                Spacer(1,14),report_table],onFirstPage=footer,onLaterPages=footer)
     return stream.getvalue()
+
+
+def receipt_pdf(brand, bill, sale_id, business_day, branch, counter, items, totals):
+    """Generate a retail transaction record, not a tax invoice."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A5
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+
+    stream = io.BytesIO()
+    document = SimpleDocTemplate(stream, pagesize=A5, leftMargin=25, rightMargin=25,
+                                 topMargin=30, bottomMargin=30, title=f'{brand} Sale Receipt {sale_id}')
+    styles = getSampleStyleSheet()
+    text = lambda value: Paragraph(escape(str(value)), styles['BodyText'])
+    heading = ParagraphStyle('Receipt header', parent=styles['BodyText'], fontName='Helvetica-Bold',
+                             textColor=colors.white)
+    story = [Paragraph(escape(f'{brand} | Sale Receipt'), styles['Title']),
+             text(f'Bill: {bill} | Sale ID: {sale_id}'),
+             text(f'Date: {business_day} | Branch: {branch} | Counter: {counter}'),
+             Spacer(1, 12)]
+    if items:
+        grid = [[Paragraph(label, heading) for label in ['SKU','Item','Qty','Unit price','Amount']]]
+        grid += [[text(value) for value in line] for line in items]
+        listing = LongTable(grid, colWidths=[56,107,33,70,75], repeatRows=1)
+        listing.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#075c49')),
+                                     ('VALIGN',(0,0),(-1,-1),'TOP'),
+                                     ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#edf6f1')])]))
+        story.extend([listing,Spacer(1,10)])
+    else:
+        story.extend([text('No item breakdown was entered for this sale.'),Spacer(1,10)])
+    story += [text(f'{label}: {amount}') for label, amount in totals]
+    story += [Spacer(1,12), text('Transaction record. Not a GST tax invoice. Credit shown is the original allocation, not confirmation of later collection.')]
+    document.build(story)
+    return stream.getvalue()

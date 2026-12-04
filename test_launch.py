@@ -2,6 +2,7 @@
 import contextlib
 import http.cookiejar
 import os
+import re
 from pathlib import Path
 import secrets
 import sqlite3
@@ -105,3 +106,25 @@ class LaunchTest(unittest.TestCase):
                 self.assertIn(b'QA-001',self.request(owner,'/history')[2])
                 self.assertIn(b'QA Cashier',self.request(owner,'/history')[2])
                 self.assertIn(b'QA Counter',self.request(owner,'/history')[2])
+
+    def test_demo_keeps_real_store_separate(self):
+        with tempfile.TemporaryDirectory(prefix='sai-real-store-') as tmp:
+            original = Path(tmp)/'real.sqlite'
+            unchanged = b'no demo access to this sentinel'
+            original.write_bytes(unchanged)
+            self.env = dict(os.environ, SAI_DB=str(original), PYTHONIOENCODING='utf-8')
+            with subprocess.Popen([sys.executable,'demo_start.py','--port','0','--no-browser'],
+                    cwd=ROOT, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, encoding='utf-8') as demo:
+                try:
+                    lines = [demo.stdout.readline() for _ in range(3)]
+                    self.assertIn('DEMO ONLY',lines[0])
+                    self.password = re.search(r'Password for this session: (.+)',lines[1]).group(1)
+                    self.base = lines[2].split()[1].rstrip('/')
+                    client, _ = self.login('demo-owner')
+                    self.assertIn(b'DEMO-1001',self.request(client,'/history')[2])
+                    self.assertIn(b'DEMO ONLY',self.request(client,'/')[2])
+                finally:
+                    demo.terminate()
+                    demo.communicate(timeout=8)
+            self.assertEqual(original.read_bytes(),unchanged)

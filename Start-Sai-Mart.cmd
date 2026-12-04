@@ -1,6 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+if exist "Runtime\python.exe" (
+  "Runtime\python.exe" -X utf8 app.py local-start || goto failed
+  exit /b 0
+)
 if not exist ".venv\Scripts\python.exe" (
   py -3 -m venv .venv || goto failed
 )
@@ -12,7 +16,7 @@ if errorlevel 1 (
 exit /b 0
 :failed
 echo.
-echo Could not start Sai Mart. Install Python 3.11 or newer with the Windows py launcher, then retry.
-echo First-time setup also needs an internet connection. Read any error printed above.
+echo Could not start Sai Mart. Extract the full ZIP to a writable folder and review the error above.
+echo The bundled runtime requires Windows x64. The source-only package needs Python 3.11 or newer.
 pause
 exit /b 1

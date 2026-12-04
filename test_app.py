@@ -251,6 +251,19 @@ class RetailTest(unittest.TestCase):
             self.assertEqual({row['lot']:row['balance'] for row in app.purchasing.batches(db,1)},{'OLD':3,'NEW':2})
             self.assertEqual(db.execute('SELECT COUNT(*) FROM refunds').fetchone()[0],0)
 
+    def test_bill_receipt_roles_and_summary(self):
+        self.assertEqual(self.post('sale',self.sale(),self.cashier)[0],303)
+        owner = self.request('/receipt',cookie=self.owner,query='sale=1')
+        self.assertEqual(owner[0],200)
+        self.assertTrue(owner[2].startswith(b'%PDF'))
+        self.assertIn('receipt-1.pdf',owner[1]['Content-Disposition'])
+        self.assertEqual(self.request('/receipt',cookie=self.cashier,query='sale=1')[0],200)
+        self.assertEqual(self.request('/receipt',cookie=self.login('north'),query='sale=1')[0],400)
+        self.assertEqual(self.request('/receipt',cookie=self.login('second'),query='sale=1')[0],400)
+        self.assertEqual(self.post('sale',dict(shift=3,request=secrets.token_hex(16),cash='10',bills=1),self.login('second'))[0],303)
+        self.assertEqual(self.request('/receipt',cookie=self.owner,query='sale=2')[0],400)
+        self.assertIn(b'/receipt?sale=1',self.request('/history',cookie=self.owner)[2])
+
     def test_backup_restore(self):
         self.post('sale',self.sale(),self.cashier)
         copy = self.path.with_name('restored.sqlite')

@@ -1,4 +1,4 @@
-# Sai Mart | Windows-ready local pilot
+# Sai Mart | Windows x64 client handover
 
 | Phase | Pilot implementation | Remaining for the full brief |
 | --- | --- | --- |
@@ -11,7 +11,9 @@
 
 ## Local launch and backup
 
-- Double-click `Start-Sai-Mart.cmd` on Windows with Python 3.11+ installed. The first run uses internet access to install dependencies and prompts for an owner account. There are no shared or default credentials.
+- The Windows x64 client ZIP has an offline runtime; the source-only distribution needs Python 3.11+ and dependencies. Double-click `Start-Sai-Mart.cmd` and create an owner account. The real shop has no default credentials.
+- `Start-Sai-Mart-Demo.cmd` runs an isolated temporary database with sample stock and a sale.
+- The sales register now includes a downloadable PDF receipt for individual bills. It is not a GST tax invoice.
 - Use `Backup-Sai-Mart.cmd` for a timestamped, integrity-checked copy. It does not overwrite an earlier snapshot. Retain a separate, encrypted copy.
 - Hosting remains separate. The Render blueprint uses a persistent disk and checks database connectivity without exposing store records.
 
@@ -19,4 +21,4 @@
 
 Twelve automated integration tests exercise the WSGI app and isolated SQLite databases. They cover login, denied access, cross-branch restrictions, overlapping counter entry, duplicate retry, draft recovery and conflict, split payments, inventory deduction, refund limits, expense-aware till reconciliation, closing approval, date filters, CSV and XLSX contents, CSV import rollback, mapped XLSX import, a generated PDF, refund request approval across tills, credit balance and closing revision preservation, backup restoration, partial supplier receipts, duplicate and excess-quantity checks, supplier liabilities, transfer permissions, batch and cost preservation, expired-stock exclusion and bill-linked restocking. JavaScript syntax is checked with Node.
 
-An additional end-to-end test starts the actual HTTP server, creates and signs in the owner, records a cashier sale, prevents a duplicate retry, downloads PDF and Excel, verifies a snapshot and confirms that the sale survives a restart. The Render tests check boot-time migration and configuration. The Windows launcher has not been run on a Windows computer. Live hosting, visual/browser acceptance, and PWA installation are not covered by the HTTP test.
+An additional end-to-end test starts the actual HTTP server, creates and signs in the owner, records a cashier sale, prevents a duplicate retry, downloads PDF and Excel, verifies a snapshot and confirms that the sale survives a restart. The Render tests check boot-time migration and configuration. Receipt authorization, isolated demo startup, and protection of the real store database are also tested. The supplied Windows binaries and launchers still need acceptance on the target Windows PC. Live hosting, visual/browser acceptance, and PWA installation are not covered by the HTTP test.

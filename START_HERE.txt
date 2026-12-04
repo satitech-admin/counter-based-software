@@ -1,21 +1,25 @@
-SAI MART | WINDOWS QUICK START
+SAI MART | QUICK START
 
-1. Install Python 3.11 or newer with the Windows Python launcher (py).
-2. Extract the entire ZIP. Do not run the application inside the ZIP viewer.
-3. Open the Sai-Mart folder and double-click Start-Sai-Mart.cmd.
-   The first run needs internet to install dependencies.
-4. Enter your own owner login, name, first branch and password (12+ characters).
-   The password may not show on screen as you type. There is no default password.
-5. Sign in at http://127.0.0.1:8765/ when the browser opens.
-   Keep the console window open while you are using the software.
+Windows 10/11 x64: extract the entire ZIP to a writable folder.
+The delivery bundle has its own Python runtime and works locally after extraction.
+If the Runtime folder is absent, this is the source-only package; install Python
+3.11+ and use the manual setup in README.md.
+
+DEMO: Double-click Start-Sai-Mart-Demo.cmd. The demo login and current password
+appear in the console. It opens at http://127.0.0.1:8766/ with sample stock and
+one sale. Never enter real records in the demo.
+
+REAL SHOP: Double-click Start-Sai-Mart.cmd. Create the owner login, first branch
+and a unique password (12+ characters). Sign in at http://127.0.0.1:8765/.
+Keep the console window open. The real shop starts empty.
 
 FIRST SALE: Counters & branches > add counter; Employees > add cashier;
-Shifts & closing > open a shift; sign in as the cashier > Sales entry.
-Owner reports: Sales & reports > select dates > Download PDF or Excel.
+Shifts & closing > open shift; sign in as the cashier > Sales entry > Confirm sale.
+Reports: Sales & reports > apply dates > Download PDF or Excel.
+Individual bill: Sales & reports > PDF receipt (not a GST tax invoice).
 
-BACKUP: Double-click Backup-Sai-Mart.cmd. Copy the verified backup to a
-separate, encrypted location. Keep the database and extracted folder private.
-This package starts empty. If upgrading an existing installation, use
-README.md > Upgrading the original pilot before entering new data.
+BACKUP: Double-click Backup-Sai-Mart.cmd, then keep an encrypted copy on a
+separate drive. For an existing installation, follow the upgrade steps in
+README.md before creating a new database. Never share the database or backups.
 
-This package is for one local computer. It does not create a public live link.
+This package runs locally on one Windows PC. No public live link is included.

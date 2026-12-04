@@ -4,14 +4,18 @@ This release is a local retail pilot with a persistent database, individual logi
 
 ## Start the pilot
 
-1. Install Python 3.11 or newer. Extract this archive into a writable folder accessible only to the administrator.
-2. **Windows shortcut:** double-click `Start-Sai-Mart.cmd`. The first run installs dependencies and prompts you to create the owner login. It opens the local website in your default browser. The terminal must stay open. After setup, keep running the launcher from the same extracted folder so you continue using the same database.
+1. Extract the full archive into a writable folder. The **Windows x64 delivery bundle** includes Python and dependencies; it does not need a separate installation or internet to start. The source-only package requires Python 3.11 or newer.
+2. **Windows shortcut:** double-click `Start-Sai-Mart.cmd`. The first run prompts you to create the owner login (the source-only package also installs dependencies). It opens the local website in your default browser. The terminal must stay open. After setup, keep running the launcher from the same extracted folder so you continue using the same database.
 3. **Manual setup (alternative):** open a terminal in the extracted `Sai-Mart` folder. On Windows, use `py` in place of `python`.
 4. Run `python -m pip install -r requirements.txt`, then run `python app.py init`. Enter your owner login, name, first branch and a unique password of at least 12 characters. The password prompt hides keystrokes.
 5. Run `python app.py serve`. Open [the local workspace](http://127.0.0.1:8765/) and sign in.
 6. Leave the terminal running while using the app. Restart the same command to reopen the same database. Keep the generated database file in place.
 
 Python's IANA timezone database is required. On Windows installations where `Asia/Kolkata` is unavailable, install it with `py -m pip install tzdata`.
+
+## Try the demo without creating shop records
+
+Launch `Start-Sai-Mart-Demo.cmd`. The console displays the current demo password and the two demo logins. The demo uses port 8766 and a disposable database. It starts with one sample sale and sample stock. Use the regular launcher on port 8765 for the real shop; it starts empty. Never enter live shop details in the demo.
 
 ## Owner and manager workflow
 
@@ -43,7 +47,7 @@ MAIN-1001,250,0,0,0,0,0
 MAIN-1002,150,199,0,0,0,0
 ```
 
-Choose **Validate only** to check the batch without committing it, then **Validate and save**. The entire save is atomic. Repeat uploads with the same values for the same shift are idempotent. For exported files use **CSV**, **Excel**, or **Download PDF** for a paginated report with totals and timestamps. Historical records stay available in the database independently of exports.
+Choose **Validate only** to check the batch without committing it, then **Validate and save**. The entire save is atomic. Repeat uploads with the same values for the same shift are idempotent. For exported files use **CSV**, **Excel**, or **Download PDF** for a paginated report with totals and timestamps. Historical records stay available in the database independently of exports. For an individual bill, use **PDF receipt** in the sales register. This is a transaction record, not a GST tax invoice. Shift summaries do not have individual receipts.
 
 ## Data dictionary
 
