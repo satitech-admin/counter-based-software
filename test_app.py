@@ -263,6 +263,16 @@ class RetailTest(unittest.TestCase):
             self.assertEqual({row['lot']:row['balance'] for row in app.purchasing.batches(db,1)},{'OLD':3,'NEW':2})
             self.assertEqual(db.execute('SELECT COUNT(*) FROM refunds').fetchone()[0],0)
 
+    def test_real_shop_never_accepts_demo_login(self):
+        code, headers, page = self.request('/')
+        self.assertEqual(code, 200)
+        self.assertIn(b'type="password"',page)
+        self.assertNotIn(b'Open Owner Demo',page)
+        nonce_cookie = headers['Set-Cookie'].split(';')[0]
+        result = self.request('/demo-login','POST',{'demo_role':'owner','csrf':nonce_cookie.split('=')[1]},nonce_cookie)
+        self.assertEqual(result[0],400)
+        self.assertIn(b'Use your store login',result[2])
+
     def test_store_assistant_reads_scoped_sales_and_stock(self):
         self.assertEqual(self.post('sale',self.sale(),self.cashier)[0],303)
         north = self.login('north')

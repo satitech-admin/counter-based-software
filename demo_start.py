@@ -39,10 +39,15 @@ def run():
             user = app.one(db,'SELECT * FROM users WHERE id=2')
             app.sale_entry(db,user,dict(shift=1,bill='DEMO-1001',cash='60',items='DEMO-TEA,1',
                                         request=secrets.token_hex(16)))
-        with make_server('127.0.0.1',args.port,app.app,server_class=app.ThreadedServer) as server:
+        def sample_app(environ, start_response):
+            # Only this launcher attaches the internal marker, and it always uses disposable sample data.
+            environ['sai.local_sample_app'] = True
+            return app.app(environ,start_response)
+
+        with make_server('127.0.0.1',args.port,sample_app,server_class=app.ThreadedServer) as server:
             url = f'http://127.0.0.1:{server.server_port}/'
             print('DEMO ONLY. Do not enter real shop records. This demo uses a separate database.')
-            print(f'Owner login: demo-owner | Cashier login: demo-cashier | Password for this session: {password}')
+            print('In the browser, click Open Owner Demo or Open Cashier Demo. No password is needed.')
             print(f'Open {url}',flush=True)
             if not args.no_browser:
                 webbrowser.open(url)

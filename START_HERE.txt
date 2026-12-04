@@ -5,9 +5,8 @@ The delivery bundle has its own Python runtime and works locally after extractio
 If the Runtime folder is absent, this is the source-only package; install Python
 3.11+ and use the manual setup in README.md.
 
-DEMO: Double-click Start-Sai-Mart-Demo.cmd. The demo login and current password
-appear in the console. It opens at http://127.0.0.1:8766/ with sample stock and
-one sale. Never enter real records in the demo.
+DEMO: Double-click Start-Sai-Mart-Demo.cmd. Choose Open Owner Demo or Open Cashier Demo in the browser. No password is
+needed. The demo opens at http://127.0.0.1:8766/ with sample stock and one sale. Never enter real records in the demo.
 
 REAL SHOP: Double-click Start-Sai-Mart.cmd. Create the owner login, first branch
 and a unique password (12+ characters). Sign in at http://127.0.0.1:8765/.

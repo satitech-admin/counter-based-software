@@ -2,7 +2,6 @@
 import contextlib
 import http.cookiejar
 import os
-import re
 from pathlib import Path
 import secrets
 import sqlite3
@@ -141,11 +140,26 @@ class LaunchTest(unittest.TestCase):
                 try:
                     lines = [demo.stdout.readline() for _ in range(3)]
                     self.assertIn('DEMO ONLY',lines[0])
-                    self.password = re.search(r'Password for this session: (.+)',lines[1]).group(1)
+                    self.assertIn('No password',lines[1])
                     self.base = lines[2].split()[1].rstrip('/')
-                    client, _ = self.login('demo-owner')
+                    jar = http.cookiejar.CookieJar()
+                    client = build_opener(ProxyHandler({}), HTTPCookieProcessor(jar))
+                    page = self.request(client,'/')[2]
+                    self.assertIn(b'Open Owner Demo',page)
+                    self.assertIn(b'Open Cashier Demo',page)
+                    self.assertNotIn(b'type="password"',page)
+                    csrf = next(c.value for c in jar if c.name=='sai_demo_login')
+                    self.assertEqual(self.request(client,'/demo-login',dict(demo_role='owner',csrf=csrf))[0],200)
+                    self.assertTrue(any(c.name=='sai_demo_session' for c in jar))
+                    self.assertFalse(any(c.name=='sai_session' for c in jar))
                     self.assertIn(b'DEMO-1001',self.request(client,'/history')[2])
                     self.assertIn(b'DEMO ONLY',self.request(client,'/')[2])
+                    jar2 = http.cookiejar.CookieJar()
+                    cashier = build_opener(ProxyHandler({}),HTTPCookieProcessor(jar2))
+                    self.request(cashier,'/')
+                    token = next(c.value for c in jar2 if c.name=='sai_demo_login')
+                    self.assertEqual(self.request(cashier,'/demo-login',dict(demo_role='cashier',csrf=token))[0],200)
+                    self.assertIn(b'Demo Cashier',self.request(cashier,'/entry')[2])
                 finally:
                     demo.terminate()
                     demo.communicate(timeout=8)

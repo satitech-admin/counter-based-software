@@ -12,7 +12,7 @@
 ## Local launch and backup
 
 - The Windows x64 client ZIP has an offline runtime; the source-only distribution needs Python 3.11+ and dependencies. Double-click `Start-Sai-Mart.cmd` and create an owner account. The real shop has no default credentials.
-- `Start-Sai-Mart-Demo.cmd` runs an isolated temporary database with sample stock and a sale.
+- `Start-Sai-Mart-Demo.cmd` runs an isolated temporary database with sample stock and a sale. It offers one-click, password-free owner and cashier demo buttons. The real shop login continues to require an owner or employee password.
 - The recovery launcher opens a verified copy on its own port and cannot replace the live database. Sale confirmation keeps the selected open counter.
 - Cashiers can find items by name/SKU, merge quantities, suggest an unused-style bill reference derived from the request, and fill the full cash or UPI amount without overwriting an existing split.
 - Store Assistant provides read-only local shortcuts and Hinglish keyword queries for limited daily reports.

@@ -744,6 +744,9 @@ def app(env, respond):
     path = env.get('PATH_INFO','/').strip('/')
     method = env['REQUEST_METHOD']
     secure = '; Secure' if os.environ.get('SAI_SECURE_COOKIE') == '1' else ''
+    demo = env.get('sai.local_sample_app') is True
+    login_cookie = 'sai_demo_login' if demo else 'sai_login'
+    session_cookie = 'sai_demo_session' if demo else 'sai_session'
     def out(body, status='200 OK', mime='text/html; charset=utf-8', headers=()):
         if isinstance(body,str):
             body = body.encode()
@@ -755,6 +758,9 @@ def app(env, respond):
         return ('Set-Cookie',f'{name}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}')
     def redirect(target,headers=()):
         return out('', '303 See Other', headers=[('Location',target),*headers])
+    if demo and (env.get('REMOTE_ADDR') != '127.0.0.1' or not
+                 re.fullmatch(r'(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?',env.get('HTTP_HOST',''))):
+        return out('The sample only opens on this computer.', '403 Forbidden', 'text/plain; charset=utf-8')
     if method=='GET' and path=='healthz':
         try:
             db_uri = DB.resolve().as_uri() + '?mode=ro'
@@ -769,24 +775,53 @@ def app(env, respond):
         return out('Method unavailable','405 Method Not Allowed')
     cookies = SimpleCookie()
     cookies.load(env.get('HTTP_COOKIE',''))
-    token = cookies['sai_session'].value if 'sai_session' in cookies else ''
-    login_token = cookies['sai_login'].value if 'sai_login' in cookies else ''
+    token = cookies[session_cookie].value if session_cookie in cookies else ''
+    login_token = cookies[login_cookie].value if login_cookie in cookies else ''
     moment = int(time.time())
     db = connection()
     user = None
+    def sign_in(account, throttle=None):
+        session = secrets.token_hex(32)
+        with db:
+            db.execute('DELETE FROM sessions WHERE expires<=?', (moment,))
+            if token:
+                db.execute('DELETE FROM sessions WHERE token=?',(hashlib.sha256(token.encode()).hexdigest(),))
+            db.execute('INSERT INTO sessions VALUES(?,?,?)',
+                       (hashlib.sha256(session.encode()).hexdigest(),account['id'],moment+int(os.environ.get('SAI_IDLE_SECONDS','1800'))))
+            if throttle:
+                db.execute('DELETE FROM attempts WHERE key=?',(throttle,))
+        return redirect('/',[set_cookie(session_cookie,session,86400),set_cookie(login_cookie,'',0)])
+
     try:
         if token:
             user = one(db,'''SELECT u.* FROM users u JOIN sessions s ON s.user=u.id
                              WHERE s.token=? AND s.expires>? AND u.active=1''',hashlib.sha256(token.encode()).hexdigest(),moment)
         if method=='GET' and not user:
-            nonce = secrets.token_hex(24)
-            fields = field('login','Employee ID or owner login')+field('password','Password','password')
-            return out(layout('Sign in',card('Access your workspace',form('login',fields,'Sign in',nonce)),message=''),headers=[set_cookie('sai_login',nonce,900)])
+            nonce = login_token if re.fullmatch(r'[a-f0-9]{48}',login_token) else secrets.token_hex(24)
+            if demo:
+                body = '<p>Practice with sample records only. No real shop data is connected.</p>'
+                for role,label in [('owner','Open Owner Demo'),('cashier','Open Cashier Demo')]:
+                    body += form('demo-login',f'<input type="hidden" name="demo_role" value="{role}">',label,nonce)
+                title, card_title = 'Choose your demo', 'No password needed'
+            else:
+                fields = field('login','Employee ID or owner login')+field('password','Password','password')
+                body = form('login',fields,'Sign in',nonce)
+                title, card_title = 'Sign in', 'Access your workspace'
+            return out(layout(title,card(card_title,body)),headers=[set_cookie(login_cookie,nonce,900)])
         if method=='POST':
             size = int(env.get('CONTENT_LENGTH') or '0')
             need(0 < size <= 350000, 'Invalid request size.')
             data = {k:v[-1] for k,v in parse_qs(env['wsgi.input'].read(size).decode(),keep_blank_values=True,max_num_fields=50).items()}
+            if path=='demo-login':
+                need(demo, 'Use your store login for the real shop.')
+                need(login_token and hmac.compare_digest(login_token,data.get('csrf','')), 'Reload the demo page and retry.')
+                role = data.get('demo_role','')
+                need(role in {'owner','cashier'},'Choose a demo role.')
+                account = one(db,'SELECT id FROM users WHERE login=? AND role=? AND active=1','demo-'+role,role)
+                need(account, 'Demo data is unavailable. Restart the demo.')
+                return sign_in(account)
             if path=='login':
+                need(not demo, 'Use the Open Owner Demo or Open Cashier Demo button.')
                 need(login_token and hmac.compare_digest(login_token,data.get('csrf','')), 'Reload the sign-in page and retry.')
                 login = data['login'].strip().lower()
                 throttle = 'ip:'+env.get('REMOTE_ADDR','local')
@@ -801,17 +836,12 @@ def app(env, respond):
                                       tries=CASE WHEN until<=? THEN 1 ELSE tries+1 END,
                                       until=CASE WHEN until<=? THEN excluded.until ELSE until END''',(throttle,moment+600,moment,moment))
                     raise ValueError('Login ID or password is incorrect.')
-                token = secrets.token_hex(32)
-                with db:
-                    db.execute('DELETE FROM sessions WHERE expires<=?', (moment,))
-                    db.execute('INSERT INTO sessions VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),account['id'],moment+int(os.environ.get('SAI_IDLE_SECONDS','1800'))))
-                    db.execute('DELETE FROM attempts WHERE key=?',(throttle,))
-                return redirect('/',[set_cookie('sai_session',token,86400),set_cookie('sai_login','',0)])
+                return sign_in(account, throttle)
             need(user and hmac.compare_digest(token,data.get('csrf','')),'Session expired or form invalid. Sign in again.')
             if path=='logout':
                 with db:
                     db.execute('DELETE FROM sessions WHERE token=?',(hashlib.sha256(token.encode()).hexdigest(),))
-                return redirect('/',[set_cookie('sai_session','',0)])
+                return redirect('/',[set_cookie(session_cookie,'',0)])
             with db:
                 db.execute('BEGIN IMMEDIATE')
                 message = write(db,user,path,data)

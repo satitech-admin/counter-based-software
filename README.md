@@ -15,7 +15,7 @@ Python's IANA timezone database is required. On Windows installations where `Asi
 
 ## Try the demo without creating shop records
 
-Launch `Start-Sai-Mart-Demo.cmd`. The console displays the current demo password and the two demo logins. The demo uses port 8766 and a disposable database. It starts with one sample sale and sample stock. Use the regular launcher on port 8765 for the real shop; it starts empty. Never enter live shop details in the demo.
+Launch `Start-Sai-Mart-Demo.cmd`. Choose **Open Owner Demo** or **Open Cashier Demo** in the browser. The demo does not need a password. The demo uses port 8766 and a disposable database. It starts with one sample sale and sample stock. Use the regular launcher on port 8765 for the real shop; it starts empty. Never enter live shop details in the demo.
 
 ## Owner and manager workflow
 
