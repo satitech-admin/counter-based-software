@@ -1,7 +1,8 @@
 SAI MART LIVE STORE | WINDOWS QUICK START
 
 1. Extract the entire ZIP on a Windows 10/11 x64 shop PC.
-2. Open the Sai-Mart folder and double-click Start-Sai-Mart.cmd.
+2. Open the Sai-Mart folder and run Check-Sai-Mart.cmd to verify the
+   installation. Then double-click Start-Sai-Mart.cmd.
 3. On the first run, the browser opens First-time store setup.
    Choose the owner login ID, owner name, first branch and a password of
    at least 12 characters. Enter the password again and create the account.

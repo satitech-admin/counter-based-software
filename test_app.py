@@ -1,4 +1,5 @@
 import concurrent.futures
+from contextlib import closing
 import csv
 import io
 import secrets
@@ -21,7 +22,7 @@ class RetailTest(unittest.TestCase):
         app.connection = staticmethod(lambda path=cls.path: cls.old_connection(path))
         cls.password = 'testing-password-unique'
         cls.pwdhash = app.password_hash(cls.password)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             db.executescript((app.ROOT/'schema.sql').read_text())
             app.finance.migrate(db)
             app.purchasing.migrate(db)
@@ -32,7 +33,7 @@ class RetailTest(unittest.TestCase):
         cls.directory.cleanup()
 
     def setUp(self):
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             for name in ('stock_returns','sale_stock_movements','stock_transfers','supplier_payments','purchase_receipts','batch_movements','stock_batches','purchase_lines','purchase_orders','suppliers','closing_reviews','credit_receipts','refund_requests','refund_postings','audit','drafts','cash_moves','refunds','expenses','attendance','movements','items','sales','shifts','products','counters','sessions','attempts','users','branches'):
                 if name in {'audit','sales'}:
                     db.execute(f'DROP TRIGGER IF EXISTS {name}_delete')
@@ -79,7 +80,7 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(self.post('sale',sale,self.cashier)[0],303)
         self.assertEqual(self.post('sale',sale,self.cashier)[0],303)
         self.assertEqual(self.post('sale',{**sale,'shift':2},self.cashier)[0],400)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             self.assertEqual(db.execute('SELECT COUNT(*),SUM(cash+upi+card) FROM sales').fetchone()[:],(1,10000))
             with self.assertRaises(app.sqlite3.IntegrityError):
                 db.execute('DELETE FROM sales')
@@ -91,7 +92,7 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(response[0],303)
         self.assertIn('shift=3',response[1]['Location'])
         self.assertIn(b'name="shift" value="3"', self.request('/entry',cookie=self.owner,query='shift=3')[2])
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             db.execute("UPDATE shifts SET status='closed' WHERE id=3")
         page = self.request('/entry',cookie=self.owner,query='shift=3')[2]
         self.assertIn(b'This shift is no longer open', page)
@@ -104,7 +105,7 @@ class RetailTest(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             codes = list(pool.map(lambda pair:self.post('sale',*pair)[0],jobs))
         self.assertEqual(codes,[303]*4)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM sales').fetchone()[0],3)
         self.assertEqual(self.post('sale',{**self.sale(),'shift':2},second)[0],400)
 
@@ -127,7 +128,7 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(self.post('close',dict(shift=1,actual='115',remarks=''),self.cashier)[0],303)
         self.assertEqual(self.post('approve',dict(shift=1),self.cashier)[0],400)
         self.assertEqual(self.post('approve',dict(shift=1))[0],303)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             self.assertEqual(app.stock_quantity(db,1),3)
             self.assertEqual(db.execute('SELECT expected,actual,status FROM shifts WHERE id=1').fetchone()[:],(11500,11500,'approved'))
 
@@ -149,12 +150,12 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(self.post('import',values)[0],400)
         values.update(csv='bill,cash\nI-01,25\nI-02,45',preview='1')
         self.assertEqual(self.post('import',values)[0],303)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM sales').fetchone()[0],0)
         values['preview']='0'
         self.assertEqual(self.post('import',values)[0],303)
         self.assertEqual(self.post('import',values)[0],303)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM sales').fetchone()[0],2)
 
     def test_credit_and_late_refund_use_current_till_once(self):
@@ -172,7 +173,7 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(self.post('review-refund',review,self.cashier)[0],400)
         self.assertEqual(self.post('review-refund',review)[0],303)
         self.assertEqual(self.post('review-refund',review)[0],400)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             owner = app.one(db,'SELECT * FROM users WHERE id=1')
             till = app.shift_for(db,owner,3)
             self.assertEqual(app.closing(db,till),11500)
@@ -186,7 +187,7 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(self.post('close',{**close,'actual':'100'},self.cashier)[0],303)
         self.assertEqual(self.post('approve',dict(shift=1))[0],303)
         self.assertEqual(self.post('reopen',dict(shift=1,remarks='Too late'))[0],400)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             self.assertEqual([tuple(row) for row in db.execute('SELECT action,actual FROM closing_reviews ORDER BY id')],
                              [('close',9500),('reopen',9500),('close',10000),('approve',10000)])
 
@@ -233,7 +234,7 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(self.post('transfer',transfer,manager)[0],400)
         self.assertEqual(self.post('transfer',transfer)[0],303)
         self.assertEqual(self.post('transfer',transfer)[0],400)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             self.assertEqual(app.stock_quantity(db,1),5)
             self.assertEqual(app.stock_quantity(db,2),3)
             batch = app.purchasing.batches(db,2)[0]
@@ -244,14 +245,14 @@ class RetailTest(unittest.TestCase):
         self.setup_purchase()
         expired = dict(line=1,reference='GR-old',quantity=3,lot='OLD',expiry='2000-01-01')
         self.assertEqual(self.post('receive',expired)[0],400)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             batch = app.purchasing.batch(db,1,'OLD','2000-01-01',1900)
             app.purchasing.move(db,1,3,'Historic batch','2000-01-01',[(batch,3)])
         sale = {**self.sale(),'items':'TEA,2'}
         self.assertEqual(self.post('sale',sale,self.cashier)[0],400)
         self.assertEqual(self.post('receive',{**expired,'reference':'GR-new','lot':'NEW','expiry':'2099-01-01'})[0],303)
         self.assertEqual(self.post('sale',sale,self.cashier)[0],303)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             owner = app.one(db,'SELECT * FROM users WHERE id=1')
             self.assertEqual(app.report(db,owner,{})[2][0]['cost'],4100)
         request = dict(sale=1,sku='TEA',reference='RT-1',quantity=1,reason='Sealed and sellable')
@@ -259,7 +260,7 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(self.post('stock-return',request)[0],303)
         self.assertEqual(self.post('stock-return',request)[0],400)
         self.assertEqual(self.post('stock-return',{**request,'reference':'RT-2','quantity':2})[0],400)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             self.assertEqual({row['lot']:row['balance'] for row in app.purchasing.batches(db,1)},{'OLD':3,'NEW':2})
             self.assertEqual(db.execute('SELECT COUNT(*) FROM refunds').fetchone()[0],0)
 
@@ -302,7 +303,7 @@ class RetailTest(unittest.TestCase):
         query = urlencode({'q':'कल की बिक्री'})
         self.assertIn(b'0 saved records',self.request('/assistant',cookie=self.owner,query=query)[2])
         self.assertEqual(self.post('product',dict(branch=1,sku='TEA',name='Tea',cost='30',price='50',minimum=1))[0],303)
-        with app.connection() as db:
+        with closing(app.connection()) as db, db:
             branch = app.purchasing.batch(db,1,'expired','2020-01-01',100)
             app.purchasing.move(db,1,5,'Old stock',app.today(),[(branch,5)])
         self.assertIn(b'TEA',self.request('/assistant',cookie=self.owner,query='topic=stock')[2])
